@@ -2,13 +2,13 @@
 
 import { useActionState } from "react";
 
-import { type CreateProjectState, createProject } from "@/app/(app)/projects/actions";
+import { createProject, type FormState } from "@/app/(app)/projects/actions";
 import { Field, FormMessage, SubmitButton } from "@/components/auth/form-parts";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
 export function NewProjectForm() {
-  const [state, action] = useActionState(createProject, {} as CreateProjectState);
+  const [state, action] = useActionState(createProject, {} as FormState);
   return (
     <form action={action} className="grid gap-4" noValidate>
       <FormMessage error={state.error} />

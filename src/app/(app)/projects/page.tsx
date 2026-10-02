@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { FolderKanban, Plus } from "lucide-react";
+import { CircleCheck, FolderKanban, Plus } from "lucide-react";
 
 import { EmptyState } from "@/components/app/empty-state";
 import { PageContainer, PageHeader } from "@/components/app/page-header";
 import { ProjectCard, type ProjectSummary } from "@/components/dashboard/project-card";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/server";
 import { limitsFor } from "@/server/plans";
@@ -12,12 +13,12 @@ import { requireViewer } from "@/server/session";
 
 export const metadata: Metadata = { title: "Projects" };
 
-export default async function ProjectsPage() {
-  const viewer = await requireViewer();
+export default async function ProjectsPage({ searchParams }: PageProps<"/projects">) {
+  const [viewer, query] = await Promise.all([requireViewer(), searchParams]);
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("projects")
-    .select("id, name, description, language, framework, github_repo_url, updated_at, conversations(count)")
+    .select("id, name, description, language, framework, github_repo_url, last_analyzed_at, updated_at, conversations(count)")
     .order("updated_at", { ascending: false });
   if (error) throw error;
 
@@ -45,6 +46,12 @@ export default async function ProjectsPage() {
           </Button>
         }
       />
+      {query.deleted === "1" ? (
+        <Alert>
+          <CircleCheck className="text-success" />
+          <AlertDescription className="text-foreground">Project deleted.</AlertDescription>
+        </Alert>
+      ) : null}
       {projects.length === 0 ? (
         <EmptyState
           icon={<FolderKanban />}

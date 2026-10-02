@@ -8,6 +8,8 @@ const serverEnvSchema = z.object({
   DATABASE_URL: z.string().optional(),
   GITHUB_CLIENT_ID: z.string().optional(),
   GITHUB_CLIENT_SECRET: z.string().optional(),
+  // 32 random bytes, base64. Encrypts stored GitHub tokens at rest.
+  GITHUB_TOKEN_ENCRYPTION_KEY: z.string().optional(),
   AI_PROVIDER: z.enum(["anthropic"]).default("anthropic"),
   AI_PROVIDER_KEY: z.string().min(1).optional(),
   AI_MODEL: z.string().optional(),

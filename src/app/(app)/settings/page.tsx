@@ -8,6 +8,12 @@ import { ProfileForm } from "@/components/app/profile-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DisconnectGitHubButton } from "@/components/app/disconnect-github";
+import { GitHubIcon } from "@/components/brand";
+import { ConnectGitHubButton } from "@/components/project/github-connect";
+import { createClient } from "@/lib/supabase/server";
+import { getConnectionInfo } from "@/server/github/connection";
+import { isGitHubConfigured } from "@/server/github/oauth";
 import { limitsFor } from "@/server/plans";
 import { requireViewer } from "@/server/session";
 
@@ -16,6 +22,7 @@ export const metadata: Metadata = { title: "Settings" };
 export default async function SettingsPage() {
   const viewer = await requireViewer();
   const plan = limitsFor(viewer.profile.plan);
+  const github = await getConnectionInfo(await createClient(), viewer.id);
 
   return (
     <PageContainer>
@@ -28,6 +35,27 @@ export default async function SettingsPage() {
           </CardHeader>
           <CardContent>
             <ProfileForm displayName={viewer.profile.display_name ?? ""} />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <GitHubIcon />
+              GitHub
+            </CardTitle>
+            <CardDescription>
+              {github
+                ? `Connected as @${github.login}. Disconnecting also revokes Vilopran's access on GitHub.`
+                : "Not connected. Connect GitHub to analyze your repositories."}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {github ? (
+              <DisconnectGitHubButton />
+            ) : (
+              <ConnectGitHubButton next="/settings" configured={isGitHubConfigured()} variant="outline" />
+            )}
           </CardContent>
         </Card>
 

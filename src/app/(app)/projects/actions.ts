@@ -1,62 +1,298 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { GitHubError } from "@/server/github/client";
+import { deleteConnection, githubClientFor } from "@/server/github/connection";
+import { revokeGrant } from "@/server/github/oauth";
+import { ingestRepository, type IngestionResult } from "@/server/ingestion/ingest";
+import { MAX_CUSTOM_PATTERNS, parseIgnoreRules } from "@/server/ingestion/filters";
 import { limitsFor } from "@/server/plans";
 import { requireViewer } from "@/server/session";
 
-export type CreateProjectState = {
+export type FormState = {
   error?: string;
-  fieldErrors?: Partial<Record<"name" | "description", string>>;
+  message?: string;
+  fieldErrors?: Partial<Record<string, string>>;
 };
 
-const schema = z.object({
-  name: z.string().trim().min(1, "Give your project a name.").max(120, "Keep the name under 120 characters."),
-  description: z
-    .string()
-    .trim()
-    .max(2000, "Keep the description under 2000 characters.")
-    .transform((value) => value || null),
-});
+const name = z.string().trim().min(1, "Give your project a name.").max(120, "Keep the name under 120 characters.");
+const description = z
+  .string()
+  .trim()
+  .max(2000, "Keep the description under 2000 characters.")
+  .transform((value) => value || null);
+const repoFullName = z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, "Choose a repository.");
+const branchName = z.string().trim().min(1, "Choose a branch.").max(255);
 
-export async function createProject(_prev: CreateProjectState, formData: FormData): Promise<CreateProjectState> {
-  const parsed = schema.safeParse({
-    name: formData.get("name") ?? "",
-    description: formData.get("description") ?? "",
-  });
-  if (!parsed.success) {
-    const fieldErrors: CreateProjectState["fieldErrors"] = {};
-    for (const issue of parsed.error.issues) {
-      const key = issue.path[0] as "name" | "description";
-      fieldErrors[key] ??= issue.message;
-    }
-    return { fieldErrors };
+function fieldErrors(error: z.ZodError): FormState["fieldErrors"] {
+  const result: Record<string, string> = {};
+  for (const issue of error.issues) {
+    const key = String(issue.path[0] ?? "form");
+    result[key] ??= issue.message;
   }
+  return result;
+}
+
+/** Server-side project cap for the user's plan (spec 32, 46). */
+async function checkProjectLimit(userId: string, plan: "free" | "pro"): Promise<string | null> {
+  const { maxProjects, label } = limitsFor(plan);
+  if (maxProjects === null) return null;
+  const supabase = await createClient();
+  const { count, error } = await supabase
+    .from("projects")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", userId);
+  if (error) return "Could not check your project count. Try again.";
+  if ((count ?? 0) >= maxProjects) {
+    return `The ${label} plan includes ${maxProjects} projects. Delete one to start another.`;
+  }
+  return null;
+}
+
+/** Loads a project through RLS, so it only resolves for its owner. */
+async function ownedProject(projectId: string) {
+  if (!z.guid().safeParse(projectId).success) return null;
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("projects")
+    .select("id, name, github_repo_full_name, default_branch, ignore_patterns")
+    .eq("id", projectId)
+    .maybeSingle();
+  return data;
+}
+
+/**
+ * Verifies with the user's own GitHub token that they can read the repo and
+ * branch, then links them to the project. Only the server writes these
+ * columns (see the column grants in the Sprint 2 migration).
+ */
+async function linkRepository(userId: string, projectId: string, fullName: string, branch: string) {
+  const github = await githubClientFor(userId);
+  const repo = await github.getRepo(fullName);
+  await github.getBranch(repo.full_name, branch);
+  const admin = createAdminClient();
+  const { error } = await admin
+    .from("projects")
+    .update({
+      github_repo_full_name: repo.full_name,
+      github_repo_id: repo.id,
+      github_repo_url: repo.html_url,
+      default_branch: branch,
+    })
+    .eq("id", projectId)
+    .eq("user_id", userId);
+  if (error) throw error;
+  return repo;
+}
+
+function githubMessage(error: unknown, fallback: string): string {
+  return error instanceof GitHubError ? error.message : fallback;
+}
+
+// ---------------------------------------------------------------------------
+// Create
+// ---------------------------------------------------------------------------
+
+export async function createProject(_prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = z
+    .object({ name, description })
+    .safeParse({ name: formData.get("name") ?? "", description: formData.get("description") ?? "" });
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
 
   const viewer = await requireViewer();
+  const limitError = await checkProjectLimit(viewer.id, viewer.profile.plan);
+  if (limitError) return { error: limitError };
+
   const supabase = await createClient();
-
-  // Plan limit, enforced on the server (spec 32, 46).
-  const { maxProjects } = limitsFor(viewer.profile.plan);
-  if (maxProjects !== null) {
-    const { count, error } = await supabase
-      .from("projects")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", viewer.id);
-    if (error) return { error: "Could not check your project count. Try again." };
-    if ((count ?? 0) >= maxProjects) {
-      return {
-        error: `The ${limitsFor(viewer.profile.plan).label} plan includes ${maxProjects} projects. Delete one to start another.`,
-      };
-    }
-  }
-
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("projects")
-    .insert({ user_id: viewer.id, name: parsed.data.name, description: parsed.data.description });
+    .insert({ user_id: viewer.id, name: parsed.data.name, description: parsed.data.description })
+    .select("id")
+    .single();
   if (error) return { error: "Could not create the project. Try again." };
 
-  redirect("/dashboard?project=created");
+  redirect(`/projects/${data.id}`);
+}
+
+export async function createProjectFromRepository(_prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = z
+    .object({ repo: repoFullName, branch: branchName })
+    .safeParse({ repo: formData.get("repo"), branch: formData.get("branch") });
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+
+  const viewer = await requireViewer();
+  const limitError = await checkProjectLimit(viewer.id, viewer.profile.plan);
+  if (limitError) return { error: limitError };
+
+  let projectId: string;
+  try {
+    const github = await githubClientFor(viewer.id);
+    const repo = await github.getRepo(parsed.data.repo);
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("projects")
+      .insert({ user_id: viewer.id, name: repo.name.slice(0, 120), description: repo.description?.slice(0, 2000) ?? null })
+      .select("id")
+      .single();
+    if (error) return { error: "Could not create the project. Try again." };
+    projectId = data.id;
+    try {
+      await linkRepository(viewer.id, projectId, repo.full_name, parsed.data.branch);
+    } catch (error) {
+      // Don't leave a half-created project behind.
+      await supabase.from("projects").delete().eq("id", projectId);
+      throw error;
+    }
+  } catch (error) {
+    return { error: githubMessage(error, "Could not connect that repository. Try again.") };
+  }
+
+  // The project page starts the analysis and shows its progress.
+  redirect(`/projects/${projectId}?analyze=1`);
+}
+
+// ---------------------------------------------------------------------------
+// Repository
+// ---------------------------------------------------------------------------
+
+export async function connectRepository(_prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = z
+    .object({ projectId: z.guid(), repo: repoFullName, branch: branchName })
+    .safeParse({ projectId: formData.get("projectId"), repo: formData.get("repo"), branch: formData.get("branch") });
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+
+  const viewer = await requireViewer();
+  const project = await ownedProject(parsed.data.projectId);
+  if (!project) return { error: "Project not found." };
+
+  try {
+    await linkRepository(viewer.id, project.id, parsed.data.repo, parsed.data.branch);
+  } catch (error) {
+    return { error: githubMessage(error, "Could not connect that repository. Try again.") };
+  }
+  redirect(`/projects/${project.id}?analyze=1`);
+}
+
+const ANALYZE_COOLDOWN_MS = 20_000;
+
+export async function analyzeProject(projectId: string): Promise<IngestionResult> {
+  const viewer = await requireViewer();
+  const project = await ownedProject(projectId);
+  if (!project) return { ok: false, error: "Project not found." };
+  if (!project.github_repo_full_name) return { ok: false, error: "Connect a repository first." };
+
+  // Basic abuse protection: one analysis at a time, with a short cooldown.
+  const supabase = await createClient();
+  const { data: latest } = await supabase
+    .from("repository_snapshots")
+    .select("status, created_at")
+    .eq("project_id", project.id)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (latest && Date.now() - new Date(latest.created_at).getTime() < ANALYZE_COOLDOWN_MS) {
+    return {
+      ok: false,
+      error: latest.status === "running" ? "An analysis is already running." : "Give it a few seconds before analyzing again.",
+    };
+  }
+
+  const result = await ingestRepository({
+    userId: viewer.id,
+    plan: viewer.profile.plan,
+    project: {
+      id: project.id,
+      github_repo_full_name: project.github_repo_full_name,
+      default_branch: project.default_branch,
+      ignore_patterns: project.ignore_patterns,
+    },
+  });
+  revalidatePath(`/projects/${project.id}`, "layout");
+  return result;
+}
+
+export async function disconnectGitHub(): Promise<void> {
+  const viewer = await requireViewer();
+  const token = await deleteConnection(viewer.id);
+  if (token) await revokeGrant(token);
+  revalidatePath("/", "layout");
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+export async function updateProjectDetails(_prev: FormState, formData: FormData): Promise<FormState> {
+  const parsed = z
+    .object({ projectId: z.guid(), name, description })
+    .safeParse({
+      projectId: formData.get("projectId"),
+      name: formData.get("name") ?? "",
+      description: formData.get("description") ?? "",
+    });
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+
+  await requireViewer();
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("projects")
+    .update({ name: parsed.data.name, description: parsed.data.description })
+    .eq("id", parsed.data.projectId)
+    .select("id");
+  if (error || !data?.length) return { error: "Could not save. Try again." };
+
+  revalidatePath(`/projects/${parsed.data.projectId}`, "layout");
+  return { message: "Saved." };
+}
+
+export async function updateIgnoreRules(_prev: FormState, formData: FormData): Promise<FormState> {
+  const projectId = String(formData.get("projectId") ?? "");
+  if (!z.guid().safeParse(projectId).success) return { error: "Project not found." };
+  const { patterns, invalid } = parseIgnoreRules(String(formData.get("rules") ?? "").slice(0, 20_000));
+  if (invalid.length) {
+    return {
+      fieldErrors: {
+        rules: `These lines can't be used: ${invalid.slice(0, 3).join(", ")}. Negated patterns (starting with !) aren't supported.`,
+      },
+    };
+  }
+  if (patterns.length >= MAX_CUSTOM_PATTERNS) {
+    return { fieldErrors: { rules: `Use at most ${MAX_CUSTOM_PATTERNS} rules.` } };
+  }
+
+  await requireViewer();
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("projects")
+    .update({ ignore_patterns: patterns })
+    .eq("id", projectId)
+    .select("id");
+  if (error || !data?.length) return { error: "Could not save the ignore rules. Try again." };
+
+  revalidatePath(`/projects/${projectId}`, "layout");
+  return { message: "Saved. Re-analyze the project to apply them." };
+}
+
+export async function deleteProject(_prev: FormState, formData: FormData): Promise<FormState> {
+  const projectId = String(formData.get("projectId") ?? "");
+  const confirmation = String(formData.get("confirmation") ?? "").trim();
+
+  await requireViewer();
+  const project = await ownedProject(projectId);
+  if (!project) return { error: "Project not found." };
+  if (confirmation !== project.name) {
+    return { fieldErrors: { confirmation: "Type the project name exactly to confirm." } };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.from("projects").delete().eq("id", project.id);
+  if (error) return { error: "Could not delete the project. Try again." };
+
+  revalidatePath("/", "layout");
+  redirect("/projects?deleted=1");
 }
