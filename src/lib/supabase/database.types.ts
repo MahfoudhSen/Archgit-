@@ -35,6 +35,8 @@ type ProjectRow = {
   architecture_state: Json;
   project_summary: string | null;
   last_analyzed_at: string | null;
+  github_repo_full_name: string | null;
+  ignore_patterns: string[];
 } & Timestamps;
 
 type ConversationRow = {
@@ -98,6 +100,47 @@ type AiUsageEventRow = {
   tokens_input: number;
   tokens_output: number;
   created_at: string;
+};
+
+type GitHubConnectionRow = {
+  user_id: string;
+  github_user_id: number;
+  login: string;
+  avatar_url: string | null;
+  scopes: string[];
+  access_token_encrypted: string;
+} & Timestamps;
+
+export type SnapshotStatus = "running" | "completed" | "failed";
+
+type RepositorySnapshotRow = {
+  id: string;
+  project_id: string;
+  user_id: string;
+  repo_full_name: string;
+  branch: string;
+  commit_sha: string | null;
+  status: SnapshotStatus;
+  error: string | null;
+  file_count: number;
+  total_bytes: number;
+  skipped_count: number;
+  skipped_secret_count: number;
+  truncated: boolean;
+  languages: Json;
+  frameworks: Json;
+  dependencies: Json;
+  created_at: string;
+  completed_at: string | null;
+};
+
+type RepositoryFileRow = {
+  snapshot_id: string;
+  project_id: string;
+  path: string;
+  sha: string;
+  size_bytes: number;
+  language: string | null;
 };
 
 /** Insert type: columns with database defaults become optional. */
@@ -189,6 +232,36 @@ export type Database = {
         ]
       >;
       ai_usage_events: Table<AiUsageEventRow, "user_id" | "request_type">;
+      github_connections: Table<
+        GitHubConnectionRow,
+        "user_id" | "github_user_id" | "login" | "access_token_encrypted"
+      >;
+      repository_snapshots: Table<
+        RepositorySnapshotRow,
+        "project_id" | "user_id" | "repo_full_name" | "branch",
+        [
+          {
+            foreignKeyName: "repository_snapshots_project_id_fkey";
+            columns: ["project_id"];
+            isOneToOne: false;
+            referencedRelation: "projects";
+            referencedColumns: ["id"];
+          },
+        ]
+      >;
+      repository_files: Table<
+        RepositoryFileRow,
+        "snapshot_id" | "project_id" | "path" | "sha" | "size_bytes",
+        [
+          {
+            foreignKeyName: "repository_files_snapshot_id_fkey";
+            columns: ["snapshot_id"];
+            isOneToOne: false;
+            referencedRelation: "repository_snapshots";
+            referencedColumns: ["id"];
+          },
+        ]
+      >;
     };
     Views: { [_ in never]: never };
     Functions: {
@@ -199,6 +272,7 @@ export type Database = {
       plan_tier: PlanTier;
       message_role: MessageRole;
       change_type: ChangeType;
+      snapshot_status: SnapshotStatus;
     };
     CompositeTypes: { [_ in never]: never };
   };

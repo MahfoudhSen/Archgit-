@@ -23,6 +23,6 @@ export function formatDate(value: string | Date): string {
 }
 
 export function stackLabel(project: { language: string | null; framework: string | null }): string | null {
-  const parts = [project.framework, project.language].filter(Boolean);
-  return parts.length ? parts.join(" + ") : null;
+  // `framework` holds the detected stack ("Next.js + Supabase"); fall back to the main language.
+  return project.framework || project.language || null;
 }

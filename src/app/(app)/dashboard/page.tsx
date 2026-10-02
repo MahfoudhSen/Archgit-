@@ -2,16 +2,18 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CircleCheck, Plus, Workflow } from "lucide-react";
 
-import { GitHubIcon } from "@/components/brand";
 import { EmptyState } from "@/components/app/empty-state";
 import { PageContainer, PageHeader } from "@/components/app/page-header";
 import { Greeting } from "@/components/dashboard/greeting";
+import { ConnectGitHubButton } from "@/components/project/github-connect";
 import { ProjectCard, type ProjectSummary } from "@/components/dashboard/project-card";
 import { RecentChanges, RecentConversations } from "@/components/dashboard/recent-lists";
 import { GitHubCard, LearningCard, UsageCard } from "@/components/dashboard/side-cards";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/server";
+import { getConnectionInfo } from "@/server/github/connection";
+import { isGitHubConfigured } from "@/server/github/oauth";
 import { getMonthlyUsage } from "@/server/usage";
 import { requireViewer } from "@/server/session";
 
@@ -36,10 +38,10 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
     return params[param!] === value;
   })?.[1];
 
-  const [projects, conversations, changes, learning, usage] = await Promise.all([
+  const [projects, conversations, changes, learning, usage, github] = await Promise.all([
     supabase
       .from("projects")
-      .select("id, name, description, language, framework, github_repo_url, updated_at, conversations(count)")
+      .select("id, name, description, language, framework, github_repo_url, last_analyzed_at, updated_at, conversations(count)")
       .order("updated_at", { ascending: false })
       .limit(6),
     supabase
@@ -58,6 +60,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
       .order("created_at", { ascending: false })
       .limit(5),
     getMonthlyUsage(supabase, viewer.id, viewer.profile.plan),
+    getConnectionInfo(supabase, viewer.id),
   ]);
 
   for (const result of [projects, conversations, changes, learning]) {
@@ -114,10 +117,13 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
                 title="Your development environment is empty."
                 description="Connect a GitHub project to see your application come to life."
               >
-                <Button variant="outline" disabled title="Coming soon">
-                  <GitHubIcon />
-                  Connect GitHub
-                </Button>
+                {github ? (
+                  <Button variant="outline" asChild>
+                    <Link href="/projects/new">Choose a repository</Link>
+                  </Button>
+                ) : (
+                  <ConnectGitHubButton next="/projects/new" configured={isGitHubConfigured()} variant="outline" />
+                )}
                 <span className="text-muted-foreground text-sm">or</span>
                 <Button asChild>
                   <Link href="/projects/new">
@@ -145,7 +151,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
 
         <aside className="space-y-4">
           <UsageCard used={usage.used} limit={usage.limit} resetsAt={usage.resetsAt} />
-          <GitHubCard />
+          <GitHubCard connection={github} configured={isGitHubConfigured()} />
           <LearningCard items={learningList} />
         </aside>
       </div>

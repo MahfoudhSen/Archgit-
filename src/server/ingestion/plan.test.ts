@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+
+import type { GitHubTreeEntry } from "@/server/github/client";
+import { planIngestion } from "./plan";
+
+const blob = (path: string, size = 100): GitHubTreeEntry => ({ path, mode: "100644", type: "blob", sha: `sha-${path}`, size });
+
+describe("planIngestion", () => {
+  const tree: GitHubTreeEntry[] = [
+    { path: "src", mode: "040000", type: "tree", sha: "t" },
+    blob("src/index.ts"),
+    blob("src/deep/nested/util.ts"),
+    blob(".env"),
+    blob("config/.env.local"),
+    blob("node_modules/react/index.js"),
+    blob("public/logo.png"),
+    blob("data/huge.json", 5 * 1024 * 1024),
+    blob("package.json"),
+    { path: "link", mode: "120000", type: "blob", sha: "l", size: 10 },
+  ];
+
+  it("keeps source, drops secrets, ignored, oversized and symlinks", () => {
+    const plan = planIngestion(tree, { ignorePatterns: [], limits: { maxFilesAnalyzed: 100, maxFileSizeKb: 256 } });
+    expect(plan.files.map((f) => f.path)).toEqual(["package.json", "src/deep/nested/util.ts", "src/index.ts"]);
+    expect(plan.skipped).toEqual({ ignored: 2, secret: 2, tooLarge: 1, overLimit: 0 });
+    expect(plan.totalBytes).toBe(300);
+    expect(plan.files.find((f) => f.path === "src/index.ts")!.language).toBe("TypeScript");
+  });
+
+  it("applies the file cap keeping shallow paths first", () => {
+    const plan = planIngestion(tree, { ignorePatterns: [], limits: { maxFilesAnalyzed: 2, maxFileSizeKb: 256 } });
+    expect(plan.files.map((f) => f.path)).toEqual(["package.json", "src/index.ts"]);
+    expect(plan.skipped.overLimit).toBe(1);
+  });
+
+  it("honours project ignore rules", () => {
+    const plan = planIngestion(tree, { ignorePatterns: ["deep/"], limits: { maxFilesAnalyzed: 100, maxFileSizeKb: 256 } });
+    expect(plan.files.map((f) => f.path)).not.toContain("src/deep/nested/util.ts");
+  });
+});

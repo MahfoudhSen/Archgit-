@@ -6,8 +6,13 @@ what they build.
 
 The full product and engineering spec lives in the project files at
 `spec/vilopran-spec.md`. This codebase follows its development order
-(section 57). **Sprint 1 is done:** project setup, Supabase auth, database
-schema with Row Level Security, and the basic dashboard.
+(section 57).
+
+- **Sprint 1 (done):** project setup, Supabase auth, database schema with Row
+  Level Security, basic dashboard.
+- **Sprint 2 (done):** project create/rename/delete, GitHub OAuth, repository
+  and branch selection, repository ingestion (file discovery with secret
+  exclusion and ignore rules, language, framework and dependency detection).
 
 ## Stack
 
@@ -38,9 +43,16 @@ schema with Row Level Security, and the basic dashboard.
      `type=recovery` for the reset template). That lets links work even when
      opened in a different browser. The default templates also work via
      `/auth/callback`.
-4. **Environment.** `cp .env.example .env.local` and fill in the Supabase URL,
-   anon key and service role key. Only `NEXT_PUBLIC_*` values reach the browser.
-5. **Run it.**
+4. **GitHub OAuth app.** On GitHub: Settings > Developer settings > OAuth Apps >
+   New OAuth App. Homepage URL: your site URL. Authorization callback URL:
+   `<site URL>/api/github/callback` (e.g. `http://localhost:3000/api/github/callback`).
+   Put the client ID and a client secret in `.env.local`, plus a token
+   encryption key from `openssl rand -base64 32`. Use a separate OAuth app for
+   production.
+5. **Environment.** `cp .env.example .env.local` and fill in the Supabase URL,
+   anon key, service role key and the GitHub values. Only `NEXT_PUBLIC_*`
+   values reach the browser.
+6. **Run it.**
    ```bash
    npm install
    npm run dev
@@ -54,6 +66,7 @@ schema with Row Level Security, and the basic dashboard.
 | `npm run build` | Production build |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | Generate route types and run `tsc` |
+| `npm test` | Unit tests (ingestion rules, detection, encryption, pipeline) |
 | `npm run test:db` | Apply the migrations to a throwaway local Postgres and run the RLS isolation tests |
 | `npm run db:types` | Regenerate `database.types.ts` from a linked Supabase project |
 
@@ -79,6 +92,9 @@ src/
   server/plans.ts             PLAN_LIMITS: the single source of plan limits
   server/usage.ts             Monthly AI usage (read side)
   server/ai/                  AIProvider interface + Anthropic implementation
+  server/github/              GitHub REST client, OAuth flow, encrypted token storage
+  server/ingestion/           Secret/ignore filters, detection, ingestion pipeline
+  app/api/github/             OAuth connect/callback + repo/branch lists for the picker
 supabase/
   migrations/                 SQL migrations (schema, RLS, triggers)
   tests/                      RLS tests for scripts/test-db.sh
@@ -95,6 +111,13 @@ supabase/
   the service role, so usage counters and learning history cannot be faked.
 - Provider keys and the service role key are read only in `server-only`
   modules.
+- GitHub tokens are encrypted (AES-256-GCM) before storage and their column is
+  not readable by any client role. Every GitHub call uses the user's own token.
+- Ingestion never reads secret files (`.env*`, keys, credentials, tfstate,
+  etc.); project ignore rules cannot re-enable them. Only file paths and
+  metadata are stored; contents stay on GitHub.
+- Repository links and analysis results on `projects` are written only by the
+  server after it verifies GitHub access (column-level grants).
 
 ## Deployment
 

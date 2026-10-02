@@ -70,6 +70,14 @@ insert into public.code_changes (project_id, file_path, change_type) values
 insert into public.ai_usage_events (user_id, request_type) values
   ('bbbbbbbb-0000-0000-0000-000000000002', 'chat');
 
+insert into public.github_connections (user_id, github_user_id, login, access_token_encrypted) values
+  ('aaaaaaaa-0000-0000-0000-000000000001', 1, 'user-a', 'enc-a'),
+  ('bbbbbbbb-0000-0000-0000-000000000002', 2, 'user-b', 'enc-b');
+insert into public.repository_snapshots (id, project_id, user_id, repo_full_name, branch, status) values
+  ('bbbbbbbb-3333-0000-0000-000000000002', 'bbbbbbbb-1111-0000-0000-000000000002', 'bbbbbbbb-0000-0000-0000-000000000002', 'b/repo', 'main', 'completed');
+insert into public.repository_files (snapshot_id, project_id, path, sha, size_bytes) values
+  ('bbbbbbbb-3333-0000-0000-000000000002', 'bbbbbbbb-1111-0000-0000-000000000002', 'src/index.ts', 'abc', 10);
+
 -- Profile trigger
 select tests.expect_count($q$select 1 from public.profiles where display_name = 'User A' and plan = 'free'$q$, 1, 'signup trigger creates a free profile from full_name');
 select tests.expect_count($q$select 1 from public.profiles where display_name = 'User B'$q$, 1, 'signup trigger falls back to name');
@@ -91,7 +99,7 @@ select tests.expect_count('select 1 from public.code_changes', 0, 'A cannot see 
 select tests.expect_count('select 1 from public.ai_usage_events', 0, 'A cannot see B''s AI usage');
 
 select tests.expect_affected($q$update public.projects set name = 'hacked' where id = 'bbbbbbbb-1111-0000-0000-000000000002'$q$, 0, 'A cannot rename B''s project');
-select tests.expect_affected($q$update public.projects set architecture_state = '{}' where id = 'bbbbbbbb-1111-0000-0000-000000000002'$q$, 0, 'A cannot change B''s architecture');
+select tests.expect_error($q$update public.projects set architecture_state = '{}' where id = 'bbbbbbbb-1111-0000-0000-000000000002'$q$, 'A cannot change B''s architecture');
 select tests.expect_affected($q$delete from public.projects where id = 'bbbbbbbb-1111-0000-0000-000000000002'$q$, 0, 'A cannot delete B''s project');
 select tests.expect_affected($q$delete from public.messages where conversation_id = 'bbbbbbbb-2222-0000-0000-000000000002'$q$, 0, 'A cannot delete B''s messages');
 
@@ -109,6 +117,19 @@ select tests.expect_affected($q$update public.profiles set display_name = 'Renam
 select tests.expect_error($q$insert into public.ai_usage_events (user_id, request_type) values ('aaaaaaaa-0000-0000-0000-000000000001', 'chat')$q$, 'A cannot write their own AI usage counter');
 select tests.expect_error($q$delete from public.ai_usage_events$q$, 'A cannot reset AI usage');
 select tests.expect_error($q$insert into public.learning_events (user_id, type, concept) values ('aaaaaaaa-0000-0000-0000-000000000001', 'x', 'y')$q$, 'A cannot self-award learning events');
+
+-- GitHub connections and ingestion (Sprint 2)
+select tests.expect_count('select user_id, login from public.github_connections', 1, 'A sees only their own GitHub connection');
+select tests.expect_error($q$select access_token_encrypted from public.github_connections$q$, 'A cannot read even their own encrypted GitHub token');
+select tests.expect_error($q$insert into public.github_connections (user_id, github_user_id, login, access_token_encrypted) values ('aaaaaaaa-0000-0000-0000-000000000001', 9, 'x', 'y')$q$, 'A cannot write a GitHub connection directly');
+select tests.expect_count('select 1 from public.repository_snapshots', 0, 'A cannot see B''s repository snapshots');
+select tests.expect_count('select 1 from public.repository_files', 0, 'A cannot see B''s repository files');
+select tests.expect_error($q$insert into public.repository_snapshots (project_id, user_id, repo_full_name, branch) values ('aaaaaaaa-1111-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001', 'a/b', 'main')$q$, 'A cannot fake an ingestion result');
+select tests.expect_error($q$update public.projects set github_repo_full_name = 'someone/else' where id = 'aaaaaaaa-1111-0000-0000-000000000001'$q$, 'A cannot point a project at a repo without the server');
+select tests.expect_error($q$update public.projects set architecture_state = '{}' where id = 'aaaaaaaa-1111-0000-0000-000000000001'$q$, 'A cannot overwrite analysis results directly');
+select tests.expect_affected($q$update public.projects set name = 'Renamed', ignore_patterns = '{"docs/**"}' where id = 'aaaaaaaa-1111-0000-0000-000000000001'$q$, 1, 'A can rename a project and edit its ignore rules');
+
+select tests.expect_error($q$insert into public.projects (user_id, name, github_repo_full_name) values ('aaaaaaaa-0000-0000-0000-000000000001', 'x', 'someone/else')$q$, 'A cannot create a project pre-linked to a repo');
 
 -- Happy path for A's own data
 select tests.expect_affected($q$insert into public.projects (user_id, name) values ('aaaaaaaa-0000-0000-0000-000000000001', 'A second project')$q$, 1, 'A can create their own project');
