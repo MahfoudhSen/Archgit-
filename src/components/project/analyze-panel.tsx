@@ -6,6 +6,7 @@ import { CircleCheck, Circle, Loader2, RefreshCw, TriangleAlert } from "lucide-r
 
 import { analyzeProject } from "@/app/(app)/projects/actions";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Reveal } from "@/components/motion/reveal";
 import { Button } from "@/components/ui/button";
 import type { IngestionResult } from "@/server/ingestion/ingest";
 
@@ -69,21 +70,21 @@ export function AnalyzePanel({
       {result?.ok ? (
         <div className="bg-card space-y-3 rounded-xl border p-5" aria-live="polite">
           <p className="font-medium">Your project is ready.</p>
-          <ul className="space-y-1.5 text-sm">
-            <li className="flex items-center gap-2">
+          <Reveal as="ul" className="space-y-1.5 text-sm" stagger={0.12}>
+            <li data-reveal className="flex items-center gap-2">
               <CircleCheck className="text-success size-4" />
               {result.fileCount} files discovered
               {result.skippedSecretCount ? `, ${result.skippedSecretCount} secret files skipped` : ""}
             </li>
-            <li className="flex items-center gap-2">
+            <li data-reveal className="flex items-center gap-2">
               <CircleCheck className="text-success size-4" />
               {result.stack ? `Framework detected: ${result.stack}` : "No known framework detected"}
             </li>
-            <li className="flex items-center gap-2">
+            <li data-reveal className="flex items-center gap-2">
               <CircleCheck className="text-success size-4" />
               {result.dependencyCount} dependencies analyzed
             </li>
-          </ul>
+          </Reveal>
         </div>
       ) : result && !result.ok ? (
         <Alert variant="destructive">
