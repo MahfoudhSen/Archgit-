@@ -6,6 +6,7 @@ import { GitHubError } from "@/server/github/client";
 import { githubClientFor } from "@/server/github/connection";
 import { limitsFor } from "@/server/plans";
 import {
+  type DetectedFramework,
   type Dependency,
   detectFrameworks,
   parseManifest,
@@ -14,7 +15,7 @@ import {
   stackSummary,
   summarizeLanguages,
 } from "./detect";
-import { planIngestion } from "./plan";
+import { type PlannedFile, planIngestion } from "./plan";
 
 export type IngestionResult =
   | {
@@ -27,6 +28,8 @@ export type IngestionResult =
       frameworks: string[];
       dependencyCount: number;
       truncated: boolean;
+      /** Server-side details for the next pipeline steps. Never send these to the client. */
+      details: { repoFullName: string; commitSha: string; files: PlannedFile[]; frameworks: DetectedFramework[]; languages: string[] };
     }
   | { ok: false; error: string };
 
@@ -174,6 +177,13 @@ export async function ingestRepository(input: {
       frameworks: frameworks.map((f) => f.name),
       dependencyCount: dependencies.length,
       truncated: tree.truncated || plan.skipped.overLimit > 0,
+      details: {
+        repoFullName: repo.full_name,
+        commitSha: branch.commit.sha,
+        files: plan.files,
+        frameworks,
+        languages: languages.slice(0, 6).map((l) => l.language),
+      },
     };
   } catch (error) {
     if (error instanceof GitHubError) return fail(error.message);

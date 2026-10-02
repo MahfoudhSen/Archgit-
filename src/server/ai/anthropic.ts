@@ -2,16 +2,17 @@ import "server-only";
 
 import Anthropic from "@anthropic-ai/sdk";
 
+import type { Architecture, ArchitectureNode } from "@/lib/architecture/types";
+import { NARRATION_JSON_SCHEMA, NARRATION_SYSTEM, narrationPrompt, parseNarration } from "./narration";
 import {
   type AIProvider,
   AIProviderError,
-  type ArchitectureNode,
-  type ArchitectureState,
+  type ArchitectureBrief,
+  type ArchitectureNarration,
   type GenerateRequest,
   type GenerateResult,
   NotYetImplementedError,
   type ProposedFileChange,
-  type RepositorySnapshot,
   type StreamChunk,
 } from "./provider";
 
@@ -82,7 +83,10 @@ export class AnthropicProvider implements AIProvider {
       max_tokens: request.maxTokens ?? defaultMaxTokens,
       // Set explicitly: Opus 5.5 defaults to medium, and explanations for
       // students rarely need more.
-      output_config: { effort: request.effort ?? "medium" },
+      output_config: {
+        effort: request.effort ?? "medium",
+        ...(request.jsonSchema ? { format: { type: "json_schema", schema: request.jsonSchema } } : {}),
+      },
       ...(request.system ? { system: request.system } : {}),
       messages: request.messages.map((message) => ({ role: message.role, content: message.content })),
       betas: [FALLBACK_BETA],
@@ -125,15 +129,25 @@ export class AnthropicProvider implements AIProvider {
     });
   }
 
-  // Repository analysis, component explanations and change generation build
-  // on generate()/stream() in Sprints 3, 4 and 6.
-  async analyzeRepository(_snapshot: RepositorySnapshot): Promise<ArchitectureState> {
-    throw new NotYetImplementedError("Repository analysis");
+  async analyzeRepository(brief: ArchitectureBrief, options?: { signal?: AbortSignal }): Promise<ArchitectureNarration> {
+    const result = await this.generate({
+      system: NARRATION_SYSTEM,
+      messages: [{ role: "user", content: narrationPrompt(brief) }],
+      effort: "low",
+      maxTokens: 12_000,
+      jsonSchema: NARRATION_JSON_SCHEMA as unknown as Record<string, unknown>,
+      signal: options?.signal,
+    });
+    const narration = parseNarration(brief, result);
+    if (!narration) throw new AIProviderError("The AI response could not be used.", "unknown");
+    return narration;
   }
 
+  // Component explanations and change generation build on generate()/stream()
+  // in Sprints 4 and 6.
   async explainComponent(_input: {
     node: ArchitectureNode;
-    architecture: ArchitectureState;
+    architecture: Architecture;
     projectSummary?: string;
     question?: string;
   }): Promise<GenerateResult> {

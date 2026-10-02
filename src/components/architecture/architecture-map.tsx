@@ -1,0 +1,366 @@
+"use client";
+
+import "@xyflow/react/dist/style.css";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Background,
+  BackgroundVariant,
+  Controls,
+  type Edge,
+  MarkerType,
+  MiniMap,
+  type NodeChange,
+  type NodeTypes,
+  ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
+} from "@xyflow/react";
+
+import { gsap, MOTION_OK, useGSAP } from "@/components/motion/gsap";
+import { layoutArchitecture, NODE_WIDTH } from "@/lib/architecture/layout";
+import { type Architecture, LAYERS, type LayerId, RELATIONSHIP_LABELS } from "@/lib/architecture/types";
+import { cn } from "@/lib/utils";
+import { type ArchFlowNode, ArchNode, LAYER_COLORS, type LaneFlowNode, LaneNode, nodeHeight } from "./arch-node";
+import { Inspector } from "./inspector";
+
+const nodeTypes: NodeTypes = { arch: ArchNode, lane: LaneNode };
+const LANE_INSET = 32;
+
+type Props = {
+  architecture: Architecture;
+  /** Base for file links, e.g. https://github.com/owner/repo/blob/<sha>/ */
+  fileUrlBase: string | null;
+};
+
+export function ArchitectureMap(props: Props) {
+  return (
+    <ReactFlowProvider>
+      <MapCanvas {...props} />
+    </ReactFlowProvider>
+  );
+}
+
+function MapCanvas({ architecture, fileUrlBase }: Props) {
+  const { fitView } = useReactFlow();
+  const scope = useRef<HTMLDivElement>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [hiddenLayers, setHiddenLayers] = useState<Set<LayerId>>(() => new Set());
+  const [relayout, setRelayout] = useState(false);
+  const [ready, setReady] = useState(false);
+
+  const toggleExpanded = useCallback((id: string) => {
+    setRelayout(true);
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!relayout) return;
+    const timer = setTimeout(() => setRelayout(false), 320);
+    return () => clearTimeout(timer);
+  }, [relayout]);
+
+  const visible = useMemo(() => {
+    const nodes = architecture.nodes.filter((n) => !hiddenLayers.has(n.layer));
+    const ids = new Set(nodes.map((n) => n.id));
+    const edges = architecture.edges.filter((e) => ids.has(e.source) && ids.has(e.target));
+    return { nodes, edges, ids };
+  }, [architecture, hiddenLayers]);
+
+  const layout = useMemo(
+    () =>
+      layoutArchitecture(
+        visible.nodes.map((n) => ({
+          id: n.id,
+          layer: n.layer,
+          height: nodeHeight(n, expanded.has(n.id)),
+        })),
+        visible.edges,
+      ),
+    [visible, expanded],
+  );
+
+  const focusId = selectedId ?? hoveredId;
+  const related = useMemo(() => {
+    if (!focusId) return null;
+    const ids = new Set([focusId]);
+    for (const edge of visible.edges) {
+      if (edge.source === focusId) ids.add(edge.target);
+      if (edge.target === focusId) ids.add(edge.source);
+    }
+    return ids;
+  }, [focusId, visible.edges]);
+
+  const nodes = useMemo<(ArchFlowNode | LaneFlowNode)[]>(() => {
+    const laneWidth = layout.width + LANE_INSET * 2 + 120;
+    const lanes: LaneFlowNode[] = layout.lanes.map((lane) => ({
+      id: `lane:${lane.id}`,
+      type: "lane",
+      position: { x: -laneWidth / 2, y: lane.y },
+      data: {
+        name: lane.name,
+        width: laneWidth,
+        height: lane.height,
+        color: LAYER_COLORS[lane.id]!,
+      },
+      draggable: false,
+      selectable: false,
+      focusable: false,
+      zIndex: -1,
+    }));
+    const archNodes: ArchFlowNode[] = visible.nodes.map((node) => {
+      const isExpanded = expanded.has(node.id);
+      return {
+        id: node.id,
+        type: "arch",
+        position: layout.positions.get(node.id)!,
+        width: NODE_WIDTH,
+        height: nodeHeight(node, isExpanded),
+        selected: node.id === selectedId,
+        ariaLabel: `${node.name}, ${node.type}`,
+        data: {
+          node,
+          expanded: isExpanded,
+          height: nodeHeight(node, isExpanded),
+          dimmed: related !== null && !related.has(node.id),
+          related: related !== null && related.has(node.id) && node.id !== focusId,
+          onToggle: toggleExpanded,
+        },
+      };
+    });
+    return [...lanes, ...archNodes];
+  }, [layout, visible.nodes, expanded, selectedId, related, focusId, toggleExpanded]);
+
+  // Labels only when they stay readable; the inspector lists every relationship.
+  const showLabels =
+    selectedId !== null && visible.edges.filter((e) => e.source === selectedId || e.target === selectedId).length <= 6;
+
+  const edges = useMemo<Edge[]>(
+    () =>
+      visible.edges
+        // Links to shared helper code would tangle the overview; show them for the focused part only.
+        .filter((edge) => edge.relationship !== "imports" || edge.source === focusId || edge.target === focusId)
+        .map((edge) => {
+          const active = focusId !== null && (edge.source === focusId || edge.target === focusId);
+          const faded = focusId !== null && !active;
+          const soft = edge.relationship === "imports";
+          const color = active ? "var(--primary)" : "color-mix(in oklch, var(--foreground) 30%, transparent)";
+          return {
+            id: edge.id,
+            source: edge.source,
+            target: edge.target,
+            label: active && showLabels ? RELATIONSHIP_LABELS[edge.relationship] : undefined,
+            labelStyle: { fill: "var(--foreground)", fontSize: 11 },
+            labelBgStyle: { fill: "var(--card)" },
+            labelBgPadding: [6, 3] as [number, number],
+            labelBgBorderRadius: 4,
+            focusable: false,
+            selectable: false,
+            zIndex: active ? 1 : 0,
+            markerEnd: {
+              type: MarkerType.ArrowClosed,
+              width: 14,
+              height: 14,
+              color,
+            },
+            style: {
+              stroke: color,
+              strokeWidth: active ? 1.75 : Math.min(1 + edge.weight * 0.08, 1.75),
+              strokeDasharray: soft && !active ? "4 4" : undefined,
+              opacity: faded ? 0.08 : active ? 1 : 0.45,
+              transition: "opacity 200ms, stroke 200ms",
+            },
+          };
+        }),
+    [visible.edges, focusId, showLabels],
+  );
+
+  const onNodesChange = useCallback((changes: NodeChange[]) => {
+    for (const change of changes) {
+      if (change.type !== "select" || change.id.startsWith("lane:")) continue;
+      if (change.selected) setSelectedId(change.id);
+      else setSelectedId((current) => (current === change.id ? null : current));
+    }
+  }, []);
+
+  const toggleLayer = (id: LayerId) => {
+    setHiddenLayers((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  // Refit when layers are shown or hidden.
+  const firstFit = useRef(true);
+  useEffect(() => {
+    if (firstFit.current) {
+      firstFit.current = false;
+      return;
+    }
+    const frame = requestAnimationFrame(() => fitView({ padding: 0.15, duration: 300 }));
+    return () => cancelAnimationFrame(frame);
+  }, [hiddenLayers, fitView]);
+
+  // Build-in once the canvas is ready: layers appear top to bottom.
+  useGSAP(
+    () => {
+      if (!ready) return;
+      const mm = gsap.matchMedia();
+      mm.add(MOTION_OK, () => {
+        const tl = gsap.timeline();
+        LAYERS.forEach((layer, index) => {
+          const targets = scope.current?.querySelectorAll(`[data-arch-node][data-layer="${layer.id}"]`);
+          if (!targets?.length) return;
+          tl.from(
+            targets,
+            {
+              autoAlpha: 0,
+              y: 8,
+              duration: 0.35,
+              ease: "power2.out",
+              stagger: 0.03,
+              clearProps: "opacity,visibility,transform",
+            },
+            index === 0 ? 0 : "-=0.2",
+          );
+        });
+        tl.from(
+          scope.current?.querySelectorAll(".react-flow__edge") ?? [],
+          { autoAlpha: 0, duration: 0.4, clearProps: "opacity,visibility" },
+          "-=0.15",
+        );
+      });
+      return () => mm.revert();
+    },
+    { scope, dependencies: [ready] },
+  );
+
+  const selected = selectedId ? architecture.nodes.find((n) => n.id === selectedId) : undefined;
+  const usedLayers = LAYERS.filter((layer) => architecture.nodes.some((n) => n.layer === layer.id));
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
+      <div className="min-w-0 space-y-3">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Show layers">
+          {usedLayers.map((layer) => {
+            const hidden = hiddenLayers.has(layer.id);
+            const count = architecture.nodes.filter((n) => n.layer === layer.id).length;
+            return (
+              <button
+                key={layer.id}
+                type="button"
+                aria-pressed={!hidden}
+                onClick={() => toggleLayer(layer.id)}
+                className={cn(
+                  "hover:bg-accent flex items-center gap-2 rounded-full border px-3 py-1 text-xs transition-colors",
+                  hidden && "text-muted-foreground opacity-60",
+                )}
+              >
+                <span
+                  className="size-2 rounded-full"
+                  style={{
+                    background: hidden ? "transparent" : LAYER_COLORS[layer.id],
+                    boxShadow: `inset 0 0 0 1px ${LAYER_COLORS[layer.id]}`,
+                  }}
+                />
+                {layer.name}
+                <span className="text-muted-foreground">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div
+          ref={scope}
+          className={cn(
+            "vp-flow bg-card/40 relative h-[min(72vh,760px)] min-h-[480px] overflow-hidden rounded-xl border",
+            relayout && "vp-relayout",
+          )}
+        >
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            onNodesChange={onNodesChange}
+            onNodeMouseEnter={(_, node) => !node.id.startsWith("lane:") && setHoveredId(node.id)}
+            onNodeMouseLeave={() => setHoveredId(null)}
+            onPaneClick={() => setSelectedId(null)}
+            onInit={() => setReady(true)}
+            nodesDraggable={false}
+            nodesConnectable={false}
+            edgesFocusable={false}
+            fitView
+            fitViewOptions={{ padding: 0.15, minZoom: 0.45 }}
+            minZoom={0.2}
+            maxZoom={2}
+            proOptions={{ hideAttribution: true }}
+            colorMode="dark"
+          >
+            <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--grid-dot)" />
+            <Controls showInteractive={false} position="bottom-left" />
+            <MiniMap
+              pannable
+              zoomable
+              position="bottom-right"
+              nodeColor={(node) =>
+                node.type === "lane" ? "transparent" : LAYER_COLORS[(node as ArchFlowNode).data.node.layer]!
+              }
+              nodeStrokeWidth={0}
+              maskColor="color-mix(in oklch, var(--background) 70%, transparent)"
+              className="hidden sm:block"
+              style={{ width: 160, height: 110 }}
+            />
+          </ReactFlow>
+          {!selected ? (
+            <p className="text-muted-foreground bg-card/80 pointer-events-none absolute top-3 left-3 rounded-md border px-2.5 py-1 text-xs backdrop-blur">
+              Click a component to see what it does
+            </p>
+          ) : null}
+        </div>
+      </div>
+      <div className="lg:pt-10">
+        {selected ? (
+          <div className="lg:sticky lg:top-6 lg:h-[min(72vh,760px)]">
+            <Inspector
+              node={selected}
+              architecture={architecture}
+              fileUrl={(path) =>
+                fileUrlBase ? `${fileUrlBase}${path.split("/").map(encodeURIComponent).join("/")}` : null
+              }
+              onSelect={setSelectedId}
+              onClose={() => setSelectedId(null)}
+            />
+          </div>
+        ) : (
+          <Legend />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Legend() {
+  return (
+    <div className="bg-card space-y-3 rounded-xl border p-4 text-sm">
+      <p className="font-medium">Reading the map</p>
+      <ul className="text-muted-foreground space-y-2 text-xs leading-relaxed">
+        <li>
+          Each box is a part of your app. Bands group them into layers, from what users see down to where data lives.
+        </li>
+        <li>
+          Arrows point from a part to what it uses. Links to shared helper code show as dashed arrows when you select a
+          box.
+        </li>
+        <li>Click a box to see its files and connections. Use the arrow on a box to list its files in place.</li>
+      </ul>
+    </div>
+  );
+}

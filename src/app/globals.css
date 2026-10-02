@@ -29,6 +29,12 @@
   --input: oklch(0.91 0.008 255);
   --ring: oklch(0.55 0.17 258);
   --success: oklch(0.62 0.15 155);
+  --warning: oklch(0.7 0.14 75);
+  --layer-frontend: oklch(0.58 0.15 255);
+  --layer-api: oklch(0.56 0.15 295);
+  --layer-backend: oklch(0.58 0.11 195);
+  --layer-data: oklch(0.58 0.13 155);
+  --layer-external: oklch(0.65 0.13 70);
   --sidebar: oklch(0.975 0.004 255);
   --grid-line: oklch(0.2 0.02 260 / 0.05);
 }
@@ -53,6 +59,12 @@
   --input: oklch(1 0 0 / 12%);
   --ring: oklch(0.68 0.15 255);
   --success: oklch(0.72 0.14 155);
+  --warning: oklch(0.8 0.13 80);
+  --layer-frontend: oklch(0.7 0.13 255);
+  --layer-api: oklch(0.7 0.13 295);
+  --layer-backend: oklch(0.74 0.1 195);
+  --layer-data: oklch(0.74 0.12 155);
+  --layer-external: oklch(0.78 0.11 75);
   --sidebar: oklch(0.17 0.013 262);
   --grid-line: oklch(1 0 0 / 0.04);
 }
@@ -83,6 +95,7 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-success: var(--success);
+  --color-warning: var(--warning);
   --color-sidebar: var(--sidebar);
 }
 
@@ -101,4 +114,42 @@
     linear-gradient(var(--grid-line) 1px, transparent 1px),
     linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
   background-size: 32px 32px;
+}
+
+/* Architecture map (React Flow) themed with the app's tokens. */
+.vp-flow .react-flow {
+  --xy-background-color: transparent;
+  --xy-controls-button-background-color: var(--card);
+  --xy-controls-button-background-color-hover: var(--accent);
+  --xy-controls-button-color: var(--foreground);
+  --xy-controls-button-color-hover: var(--foreground);
+  --xy-controls-button-border-color: var(--border);
+  --xy-controls-box-shadow: none;
+  --xy-minimap-background-color: var(--card);
+  --xy-minimap-mask-stroke-color: var(--border);
+  --xy-edge-label-background-color: var(--card);
+}
+.vp-flow {
+  --grid-dot: color-mix(in oklch, var(--foreground) 12%, transparent);
+}
+.vp-flow .react-flow__controls,
+.vp-flow .react-flow__minimap {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.vp-flow .react-flow__node:focus-visible {
+  outline: none;
+}
+.vp-flow .react-flow__node:focus-visible > [data-arch-node] {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.vp-relayout .react-flow__node {
+  transition: transform 250ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vp-relayout .react-flow__node {
+    transition: none;
+  }
 }

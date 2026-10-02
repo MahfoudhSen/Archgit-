@@ -13,6 +13,10 @@ The full product and engineering spec lives in the project files at
 - **Sprint 2 (done):** project create/rename/delete, GitHub OAuth, repository
   and branch selection, repository ingestion (file discovery with secret
   exclusion and ignore rules, language, framework and dependency detection).
+- **Sprint 3 (done):** code analysis (imports and API calls across JS/TS,
+  Python, Go and JVM), architecture extraction into `projects.architecture_state`
+  JSON, AI-written descriptions and project summary, and the interactive React
+  Flow map (zoom, pan, select, expand, layer filters, inspector).
 
 ## Stack
 
@@ -96,6 +100,9 @@ src/
   server/ai/                  AIProvider interface + Anthropic implementation
   server/github/              GitHub REST client, OAuth flow, encrypted token storage
   server/ingestion/           Secret/ignore filters, detection, ingestion pipeline
+  server/architecture/        Tarball reader, import analysis, classification, map builder
+  lib/architecture/           Architecture JSON schema and map layout (shared with the client)
+  components/architecture/    React Flow map, nodes and inspector
   app/api/github/             OAuth connect/callback + repo/branch lists for the picker
 supabase/
   migrations/                 SQL migrations (schema, RLS, triggers)
@@ -120,6 +127,13 @@ supabase/
   metadata are stored; contents stay on GitHub.
 - Repository links and analysis results on `projects` are written only by the
   server after it verifies GitHub access (column-level grants).
+- Architecture analysis reads code from one GitHub tarball and keeps only files
+  that passed the secret and ignore filters; nothing else is decoded or stored.
+  Code excerpts sent to the AI provider are short, capped, and scrubbed of
+  hard-coded keys first. The model can only name and describe components the
+  static analysis found; it cannot add nodes or connections.
+- Without `AI_PROVIDER_KEY`, or once a user's monthly AI actions are used up,
+  the map still builds from code analysis alone.
 
 ## Deployment
 

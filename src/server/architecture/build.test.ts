@@ -1,0 +1,154 @@
+import { describe, expect, it } from "vitest";
+
+import { buildArchitecture, staticSummary } from "./build";
+import { classifyFile } from "./classify";
+
+const fw = (...names: string[]) => names.map((name) => ({ name, category: "fullstack" as const, evidence: "" }));
+
+function build(files: Record<string, string>, frameworks = fw("Next.js", "React", "Supabase")) {
+  return buildArchitecture({
+    files: Object.keys(files).map((path) => ({ path })),
+    contents: new Map(Object.entries(files)),
+    frameworks,
+    commitSha: "abc123",
+    snapshotId: "s1",
+    now: new Date("2026-10-02T00:00:00Z"),
+  });
+}
+
+const edge = (a: ReturnType<typeof build>, source: string, target: string) =>
+  a.edges.find((e) => e.source === source && e.target === target)?.relationship;
+
+describe("classifyFile", () => {
+  const next = { frameworks: new Set(["Next.js"]) };
+  it.each([
+    ["src/app/(auth)/login/page.tsx", "page:login", "page"],
+    ["src/app/dashboard/settings/page.tsx", "page:dashboard", "page"],
+    ["src/app/layout.tsx", "page:shell", "page"],
+    ["src/app/api/users/[id]/route.ts", "api:users", "api"],
+    ["src/app/(app)/projects/actions.ts", "api:projects", "api"],
+    ["src/components/ui/button.tsx", "component:ui", "component"],
+    ["src/components/checkout/cart.tsx", "component:checkout", "component"],
+    ["src/hooks/useCart.ts", "state:hooks", "state"],
+    ["src/lib/auth.ts", "auth:core", "auth"],
+    ["src/lib/supabase/client.ts", "data:client", "model"],
+    ["supabase/migrations/001_init.sql", "data:schema", "model"],
+    ["src/server/github/client.ts", "service:github", "service"],
+    ["src/middleware.ts", "service:middleware", "service"],
+  ])("%s -> %s", (path, key, type) => {
+    expect(classifyFile(path, next)).toMatchObject({ key, type });
+  });
+
+  it.each([
+    ["server/routes/users.js", "api:users"],
+    ["server/controllers/orderController.js", "api:order"],
+    ["server/services/emailService.js", "service:email"],
+    ["server/models/User.js", "data:models"],
+    ["shop/views.py", "api:shop"],
+    ["shop/models.py", "data:models"],
+    ["src/main/java/com/shop/controller/UserController.java", "api:user"],
+    ["src/main/java/com/shop/repository/UserRepository.java", "data:access"],
+    ["src/main/java/com/shop/service/UserService.java", "service:user"],
+  ])("%s -> %s", (path, key) => {
+    expect(classifyFile(path, { frameworks: new Set() })).toMatchObject({ key });
+  });
+
+  it.each(["src/app/page.test.tsx", "tests/test_views.py", "next.config.ts", "README.md", "public/logo.svg", "src/types.d.ts"])(
+    "skips %s",
+    (path) => {
+      expect(classifyFile(path, next)).toBeNull();
+    },
+  );
+});
+
+describe("buildArchitecture", () => {
+  it("maps a Next.js + Supabase app into layers with typed relationships", () => {
+    const a = build({
+      "tsconfig.json": '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}',
+      "src/app/(auth)/login/page.tsx": 'import { LoginForm } from "@/components/auth/login-form";',
+      "src/components/auth/login-form.tsx": 'import { signIn } from "@/app/(auth)/actions";\nimport { Button } from "@/components/ui/button";',
+      "src/components/ui/button.tsx": 'import { cn } from "@/lib/utils";',
+      "src/lib/utils.ts": "export const cn = () => ''",
+      "src/app/(auth)/actions.ts": 'import { createClient } from "@/lib/supabase/server";\nimport { requireUser } from "@/lib/auth";',
+      "src/lib/auth.ts": 'import { createClient } from "@/lib/supabase/server";',
+      "src/lib/supabase/server.ts": 'import { createServerClient } from "@supabase/ssr";',
+      "src/app/dashboard/page.tsx": 'export default async function Page() { await fetch("/api/projects"); }',
+      "src/app/api/projects/route.ts": 'import Stripe from "stripe";\nimport { createClient } from "@/lib/supabase/server";',
+      "supabase/migrations/001_init.sql": "create table projects ();",
+    });
+
+    const ids = a.nodes.map((n) => n.id);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        "page:login",
+        "page:dashboard",
+        "component:auth",
+        "component:ui",
+        "api:auth",
+        "api:projects",
+        "auth:core",
+        "data:client",
+        "data:schema",
+        "ext-supabase",
+        "ext-stripe",
+      ]),
+    );
+    expect(a.layers.map((l) => l.id)).toEqual(["frontend", "api", "backend", "data", "external"]);
+    expect(edge(a, "page:login", "component:auth")).toBe("renders");
+    expect(edge(a, "component:auth", "api:auth")).toBe("calls");
+    expect(edge(a, "api:auth", "auth:core")).toBe("authenticates");
+    expect(edge(a, "page:dashboard", "api:projects")).toBe("calls"); // from fetch("/api/projects")
+    expect(edge(a, "data:client", "ext-supabase")).toBe("queries");
+    expect(edge(a, "api:projects", "ext-stripe")).toBe("integrates");
+    expect(edge(a, "data:schema", "ext-supabase")).toBe("defines");
+    expect(edge(a, "component:ui", "utility:shared-library")).toBe("imports");
+    expect(a.nodes.find((n) => n.id === "page:login")).toMatchObject({ name: "Login page", layer: "frontend" });
+    expect(a.stats.filesMapped).toBe(10);
+    expect(staticSummary(a, "Next.js + Supabase")).toMatch(/^A Next\.js \+ Supabase application with 2 page groups.*Supabase/);
+  });
+
+  it("maps an Express + Prisma backend and names its database from the schema", () => {
+    const a = build(
+      {
+        "server/index.js": "const users = require('./routes/users');",
+        "server/routes/users.js": "const svc = require('../services/userService');",
+        "server/services/userService.js": "const { PrismaClient } = require('@prisma/client');",
+        "prisma/schema.prisma": 'datasource db {\n  provider = "postgresql"\n  url = env("DATABASE_URL")\n}',
+      },
+      fw("Express", "Prisma"),
+    );
+    expect(edge(a, "service:entry", "api:users")).toBe("calls");
+    expect(edge(a, "api:users", "service:user")).toBe("uses");
+    expect(edge(a, "service:user", "ext-postgres")).toBe("queries");
+    expect(edge(a, "data:schema", "ext-postgres")).toBe("defines");
+  });
+
+  it("maps a Django app", () => {
+    const a = build(
+      {
+        "shop/views.py": "from .models import Product\nfrom .services import pricing",
+        "shop/models.py": "from django.db import models",
+        "shop/services.py": "import stripe",
+        "requirements.txt": "django",
+      },
+      fw("Django"),
+    );
+    expect(edge(a, "api:shop", "data:models")).toBe("uses");
+    expect(edge(a, "api:shop", "service:shop")).toBe("uses");
+    expect(edge(a, "service:shop", "ext-stripe")).toBe("integrates");
+  });
+
+  it("folds crowded types into an Other node", () => {
+    const files: Record<string, string> = {};
+    for (let i = 0; i < 15; i++) files[`src/app/section${i}/page.tsx`] = "";
+    const a = build(files);
+    const pages = a.nodes.filter((n) => n.type === "page");
+    expect(pages).toHaveLength(8);
+    expect(pages.find((n) => n.id === "page:other")).toMatchObject({ name: "Other pages", fileCount: 8 });
+  });
+
+  it("is deterministic", () => {
+    const files = { "src/app/page.tsx": 'import x from "../lib/x"', "src/lib/x.ts": "" };
+    expect(build(files)).toEqual(build(files));
+  });
+});

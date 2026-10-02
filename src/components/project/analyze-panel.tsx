@@ -1,16 +1,17 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { CircleCheck, Circle, Loader2, RefreshCw, TriangleAlert } from "lucide-react";
+import { ArrowRight, CircleCheck, Circle, CircleAlert, Loader2, RefreshCw, TriangleAlert } from "lucide-react";
 
 import { analyzeProject } from "@/app/(app)/projects/actions";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Reveal } from "@/components/motion/reveal";
 import { Button } from "@/components/ui/button";
-import type { IngestionResult } from "@/server/ingestion/ingest";
+import type { AnalysisResult } from "@/lib/analysis";
 
-const STEPS = ["Files discovered", "Framework detected", "Dependencies analyzed"];
+const STEPS = ["Files discovered", "Framework detected", "Dependencies analyzed", "Architecture mapped"];
 
 /** Runs repository ingestion and shows the "Analyzing your project..." flow (spec 52). */
 export function AnalyzePanel({
@@ -25,7 +26,7 @@ export function AnalyzePanel({
   const router = useRouter();
   const pathname = usePathname();
   const [pending, startTransition] = useTransition();
-  const [result, setResult] = useState<IngestionResult | null>(null);
+  const [result, setResult] = useState<AnalysisResult | null>(null);
   const started = useRef(false);
 
   function run() {
@@ -84,7 +85,30 @@ export function AnalyzePanel({
               <CircleCheck className="text-success size-4" />
               {result.dependencyCount} dependencies analyzed
             </li>
+            {result.architecture.ok ? (
+              <li data-reveal className="flex items-center gap-2">
+                <CircleCheck className="text-success size-4" />
+                Architecture mapped: {result.architecture.components} components, {result.architecture.connections}{" "}
+                connections
+              </li>
+            ) : (
+              <li data-reveal className="text-muted-foreground flex items-center gap-2">
+                <CircleAlert className="text-warning size-4" />
+                {result.architecture.error}
+              </li>
+            )}
           </Reveal>
+          {result.architecture.ok && result.architecture.aiNote ? (
+            <p className="text-muted-foreground text-xs">{result.architecture.aiNote}</p>
+          ) : null}
+          {result.architecture.ok ? (
+            <Button asChild size="sm">
+              <Link href={`/projects/${projectId}/architecture`}>
+                View architecture
+                <ArrowRight />
+              </Link>
+            </Button>
+          ) : null}
         </div>
       ) : result && !result.ok ? (
         <Alert variant="destructive">

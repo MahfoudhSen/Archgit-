@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { Architecture, ArchitectureNode } from "@/lib/architecture/types";
+
 /**
  * Provider-neutral AI interface (spec 34). Application code depends on this,
  * never on a vendor SDK, so providers can be swapped or mixed later. All
@@ -20,6 +22,8 @@ export type GenerateRequest = {
   maxTokens?: number;
   /** How much reasoning to spend. Providers map this to their own controls. */
   effort?: "low" | "medium" | "high";
+  /** Constrain the reply to JSON matching this JSON Schema. */
+  jsonSchema?: Record<string, unknown>;
   signal?: AbortSignal;
 };
 
@@ -40,33 +44,22 @@ export type StreamChunk =
   | { type: "text"; text: string }
   | { type: "done"; result: GenerateResult };
 
-/** A node in architecture_state, as produced by repository analysis. */
-export type ArchitectureNode = {
-  id: string;
-  name: string;
-  type: string;
-  description?: string;
-  files?: string[];
-  layer?: string;
+/** What repository analysis sends the model: the static map plus short excerpts, never the whole repo (spec 18). */
+export type ArchitectureBrief = {
+  stack: string | null;
+  languages: string[];
+  nodes: { id: string; name: string; type: string; layer: string; files: string[] }[];
+  edges: { source: string; target: string; relationship: string }[];
+  /** Already redacted; secret files never get here (spec 19). */
+  excerpts: { path: string; content: string }[];
 };
 
-export type ArchitectureEdge = {
-  source: string;
-  target: string;
-  relationship: string;
-};
-
-export type ArchitectureState = {
-  nodes: ArchitectureNode[];
-  edges: ArchitectureEdge[];
-  layers: { id: string; name: string }[];
-};
-
-export type RepositorySnapshot = {
-  /** Already filtered: no secrets, no ignored paths (spec 19). */
-  files: { path: string; content: string }[];
-  language?: string;
-  framework?: string;
+/** The model's plain-language layer over the static map. */
+export type ArchitectureNarration = {
+  summary: string;
+  nodes: { id: string; name: string; description: string; concepts: string[] }[];
+  model: string;
+  usage: TokenUsage;
 };
 
 export type ProposedFileChange = {
@@ -81,10 +74,10 @@ export interface AIProvider {
   generate(request: GenerateRequest): Promise<GenerateResult>;
   stream(request: GenerateRequest): AsyncIterable<StreamChunk>;
   summarize(text: string, options?: { maxWords?: number; signal?: AbortSignal }): Promise<GenerateResult>;
-  analyzeRepository(snapshot: RepositorySnapshot): Promise<ArchitectureState>;
+  analyzeRepository(brief: ArchitectureBrief, options?: { signal?: AbortSignal }): Promise<ArchitectureNarration>;
   explainComponent(input: {
     node: ArchitectureNode;
-    architecture: ArchitectureState;
+    architecture: Architecture;
     projectSummary?: string;
     question?: string;
   }): Promise<GenerateResult>;

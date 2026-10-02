@@ -9,7 +9,9 @@ import { createClient } from "@/lib/supabase/server";
 import { GitHubError } from "@/server/github/client";
 import { deleteConnection, githubClientFor } from "@/server/github/connection";
 import { revokeGrant } from "@/server/github/oauth";
-import { ingestRepository, type IngestionResult } from "@/server/ingestion/ingest";
+import type { AnalysisResult } from "@/lib/analysis";
+import { analyzeArchitecture } from "@/server/architecture/analyze";
+import { ingestRepository } from "@/server/ingestion/ingest";
 import { MAX_CUSTOM_PATTERNS, parseIgnoreRules } from "@/server/ingestion/filters";
 import { limitsFor } from "@/server/plans";
 import { requireViewer } from "@/server/session";
@@ -180,7 +182,7 @@ export async function connectRepository(_prev: FormState, formData: FormData): P
 
 const ANALYZE_COOLDOWN_MS = 20_000;
 
-export async function analyzeProject(projectId: string): Promise<IngestionResult> {
+export async function analyzeProject(projectId: string): Promise<AnalysisResult> {
   const viewer = await requireViewer();
   const project = await ownedProject(projectId);
   if (!project) return { ok: false, error: "Project not found." };
@@ -202,7 +204,7 @@ export async function analyzeProject(projectId: string): Promise<IngestionResult
     };
   }
 
-  const result = await ingestRepository({
+  const ingestion = await ingestRepository({
     userId: viewer.id,
     plan: viewer.profile.plan,
     project: {
@@ -212,8 +214,43 @@ export async function analyzeProject(projectId: string): Promise<IngestionResult
       ignore_patterns: project.ignore_patterns,
     },
   });
+  if (!ingestion.ok) {
+    revalidatePath(`/projects/${project.id}`, "layout");
+    return ingestion;
+  }
+
+  const { details } = ingestion;
+  const architecture = await analyzeArchitecture({
+    userId: viewer.id,
+    plan: viewer.profile.plan,
+    projectId: project.id,
+    snapshotId: ingestion.snapshotId,
+    repoFullName: details.repoFullName,
+    commitSha: details.commitSha,
+    files: details.files,
+    frameworks: details.frameworks,
+    languages: details.languages,
+    stack: ingestion.stack,
+  });
   revalidatePath(`/projects/${project.id}`, "layout");
-  return result;
+
+  // Only counts and messages go back to the browser.
+  return {
+    ok: true,
+    fileCount: ingestion.fileCount,
+    skippedSecretCount: ingestion.skippedSecretCount,
+    stack: ingestion.stack,
+    dependencyCount: ingestion.dependencyCount,
+    truncated: ingestion.truncated,
+    architecture: architecture.ok
+      ? {
+          ok: true,
+          components: architecture.architecture.nodes.length,
+          connections: architecture.architecture.edges.length,
+          aiNote: architecture.aiNote,
+        }
+      : { ok: false, error: architecture.error },
+  };
 }
 
 export async function disconnectGitHub(): Promise<void> {
