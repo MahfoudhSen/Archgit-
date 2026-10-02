@@ -1,3 +1,8 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Vilopran Blueprint</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -222,7 +227,8 @@ footer{position:relative;z-index:2}
   *,*::before,*::after{transition:none!important;animation:none!important}
 }
 </style>
-
+</head>
+<body>
 <header class="nav" id="nav">
   <div class="wrap">
     <a class="logo" href="#top" aria-label="Vilopran home">
@@ -424,7 +430,8 @@ const mobile = () => innerWidth <= 860;
 
 /* ---------- Smooth scroll ---------- */
 let lenis = null;
-if (!RM && window.Lenis) lenis = new Lenis({ lerp: .075, smoothWheel: true, syncTouch: true, autoRaf: false });
+// Lenis needs standards mode; opened without a doctype the page falls back to native scrolling instead of freezing.
+if (!RM && window.Lenis && document.compatMode === 'CSS1Compat') { try { lenis = new Lenis({ lerp: .075, smoothWheel: true, syncTouch: true, autoRaf: false }); } catch (e) { lenis = null; } }
 document.querySelectorAll('a[href^="#"]').forEach(a => a.addEventListener('click', e => {
   const id = a.getAttribute('href'); const el = id === '#top' ? document.body : document.querySelector(id);
   if (!el) return; e.preventDefault(); nav.classList.remove('open'); burger.setAttribute('aria-expanded', 'false');
@@ -765,7 +772,7 @@ function navFrame() {
 }
 function tick(now) {
   const dt = Math.min(64, now - last); last = now;
-  if (lenis) lenis.raf(now);
+  if (lenis) { try { lenis.raf(now); } catch (e) { lenis.destroy(); lenis = null; } }
   if (!hidden) {
     heroFrame(); navFrame(); howFrame(); featFrame(); heatFrame(); scaleFrame(dt); changeFrame(); miscFrame(); travFrame();
     if (markHT && visible(markCanvas)) { if (!RM) markHT.g.rotation.y += dt / 15000 * Math.PI * 2; markHT.render(); }
@@ -779,3 +786,5 @@ const start = () => { buildRails(); document.getElementById('loader').classList.
 setTimeout(() => document.getElementById('loader').classList.add('done'), 2500);
 })();
 </script>
+</body>
+</html>
