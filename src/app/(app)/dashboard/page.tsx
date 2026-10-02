@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CircleCheck, Plus, Workflow } from "lucide-react";
 
 import { EmptyState } from "@/components/app/empty-state";
+import { Reveal } from "@/components/motion/reveal";
 import { PageContainer, PageHeader } from "@/components/app/page-header";
 import { Greeting } from "@/components/dashboard/greeting";
 import { ConnectGitHubButton } from "@/components/project/github-connect";
@@ -133,11 +134,13 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
                 </Button>
               </EmptyState>
             ) : (
-              <div className="grid gap-4 sm:grid-cols-2">
+              <Reveal className="grid gap-4 sm:grid-cols-2">
                 {projectList.map((project) => (
-                  <ProjectCard key={project.id} project={project} />
+                  <div key={project.id} data-reveal className="grid">
+                    <ProjectCard project={project} />
+                  </div>
                 ))}
-              </div>
+              </Reveal>
             )}
           </div>
 
@@ -149,11 +152,17 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
           ) : null}
         </section>
 
-        <aside className="space-y-4">
-          <UsageCard used={usage.used} limit={usage.limit} resetsAt={usage.resetsAt} />
-          <GitHubCard connection={github} configured={isGitHubConfigured()} />
-          <LearningCard items={learningList} />
-        </aside>
+        <Reveal as="aside" className="space-y-4" delay={0.1}>
+          <div data-reveal>
+            <UsageCard used={usage.used} limit={usage.limit} resetsAt={usage.resetsAt} />
+          </div>
+          <div data-reveal>
+            <GitHubCard connection={github} configured={isGitHubConfigured()} />
+          </div>
+          <div data-reveal>
+            <LearningCard items={learningList} />
+          </div>
+        </Reveal>
       </div>
     </PageContainer>
   );

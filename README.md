@@ -18,6 +18,8 @@ The full product and engineering spec lives in the project files at
 
 - Next.js 16 (App Router, Turbopack) + React 19 + TypeScript
 - Tailwind CSS v4 + shadcn/ui components (`src/components/ui`)
+- GSAP for UI motion (`src/components/motion`); every animation is skipped
+  when the OS asks for reduced motion
 - Supabase: Postgres, Auth (email/password + Google), RLS
 - AI behind a server-side `AIProvider` interface; Anthropic is the first
   implementation (`src/server/ai`)
