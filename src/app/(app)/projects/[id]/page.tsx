@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { FileCode2, ShieldCheck, TriangleAlert, Workflow } from "lucide-react";
+import Link from "next/link";
+import { ArrowRight, FileCode2, ShieldCheck, TriangleAlert, Workflow } from "lucide-react";
 
 import { connectRepository } from "@/app/(app)/projects/actions";
 import { EmptyState } from "@/components/app/empty-state";
@@ -8,7 +9,9 @@ import { ConnectGitHubButton, GitHubNotice } from "@/components/project/github-c
 import { RepoPicker } from "@/components/project/repo-picker";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { parseArchitecture } from "@/lib/architecture/types";
 import { timeAgo } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import type { DetectedFramework, LanguageStat } from "@/server/ingestion/detect";
@@ -18,6 +21,9 @@ import { getLatestCompletedSnapshot, getLatestSnapshot, getProjectOr404 } from "
 import { requireViewer } from "@/server/session";
 
 export const metadata: Metadata = { title: "Project" };
+
+// Analysis runs as a server action from this page (repository download plus AI descriptions).
+export const maxDuration = 300;
 
 const CATEGORY_LABELS: Record<string, string> = {
   fullstack: "Full-stack framework",
@@ -92,6 +98,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: Page
   const frameworks = (completed?.frameworks ?? []) as unknown as DetectedFramework[];
   const dependencyCount = Array.isArray(completed?.dependencies) ? completed.dependencies.length : 0;
   const autoStart = query.analyze === "1" && !completed;
+  const architecture = parseArchitecture(project.architecture_state);
 
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
@@ -133,15 +140,45 @@ export default async function ProjectOverviewPage({ params, searchParams }: Page
           </Card>
         ) : null}
 
-        <EmptyState
-          icon={<Workflow />}
-          title="Architecture map"
-          description={
-            completed
-              ? "The interactive architecture map for this project is coming soon. Your repository has been ingested and is ready for it."
-              : "Analyze the repository to start building its architecture map."
-          }
-        />
+        {architecture ? (
+          <Card>
+            <CardHeader>
+              <CardTitle>Architecture</CardTitle>
+              <CardDescription>
+                {architecture.nodes.length} components and {architecture.edges.length} connections, mapped{" "}
+                {timeAgo(architecture.generatedAt)}.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {project.project_summary ? <p className="text-sm leading-relaxed">{project.project_summary}</p> : null}
+              <ul className="flex flex-wrap gap-1.5">
+                {architecture.layers.map((layer) => (
+                  <li key={layer.id}>
+                    <Badge variant="secondary" className="font-normal">
+                      {layer.name}: {architecture.nodes.filter((n) => n.layer === layer.id).length}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+              <Button asChild size="sm">
+                <Link href={`/projects/${project.id}/architecture`}>
+                  Open architecture map
+                  <ArrowRight />
+                </Link>
+              </Button>
+            </CardContent>
+          </Card>
+        ) : (
+          <EmptyState
+            icon={<Workflow />}
+            title="Architecture map"
+            description={
+              completed
+                ? "Re-analyze the repository to build its interactive architecture map."
+                : "Analyze the repository to start building its architecture map."
+            }
+          />
+        )}
       </div>
 
       <aside className="space-y-4">

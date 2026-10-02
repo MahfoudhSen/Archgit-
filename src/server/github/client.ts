@@ -63,7 +63,10 @@ export class GitHubClient {
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
-  private async request<T>(path: string, init?: { accept?: string; signal?: AbortSignal }): Promise<T> {
+  private async request<T>(
+    path: string,
+    init?: { accept?: string; signal?: AbortSignal; as?: "json" | "text" | "stream" },
+  ): Promise<T> {
     let response: Response;
     try {
       response = await this.fetchImpl(`${API}${path}`, {
@@ -81,7 +84,12 @@ export class GitHubClient {
     }
 
     if (response.ok) {
-      return (init?.accept?.includes("raw") ? await response.text() : await response.json()) as T;
+      const as = init?.as ?? "json";
+      if (as === "stream") {
+        if (!response.body) throw new GitHubError("GitHub returned an empty response.", "unavailable");
+        return response.body as T;
+      }
+      return (as === "text" ? await response.text() : await response.json()) as T;
     }
 
     const remaining = response.headers.get("x-ratelimit-remaining");
@@ -153,6 +161,20 @@ export class GitHubClient {
     assertRepoFullName(fullName);
     return this.request<string>(`/repos/${fullName}/contents/${encodePath(path)}?ref=${encodeURIComponent(ref)}`, {
       accept: "application/vnd.github.raw+json",
+      as: "text",
+    });
+  }
+
+  /**
+   * The repository at a commit as a gzipped tarball stream: one request
+   * instead of one per file. Callers must apply the secret and ignore rules
+   * to every entry before reading it.
+   */
+  downloadTarball(fullName: string, ref: string, signal?: AbortSignal) {
+    assertRepoFullName(fullName);
+    return this.request<ReadableStream<Uint8Array>>(`/repos/${fullName}/tarball/${encodeURIComponent(ref)}`, {
+      as: "stream",
+      signal,
     });
   }
 }

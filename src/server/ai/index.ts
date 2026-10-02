@@ -18,3 +18,8 @@ export function getAIProvider(): AIProvider {
       return provider;
   }
 }
+
+/** True when a provider key is set; features that need AI degrade gracefully without it. */
+export function isAIConfigured(): boolean {
+  return Boolean(serverEnv().AI_PROVIDER_KEY);
+}
