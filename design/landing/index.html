@@ -65,7 +65,11 @@ a{color:inherit}
 .page{position:relative}
 .rails{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:visible}
 .rails path{fill:none;stroke:var(--frame);stroke-width:1}
-.traveller{position:absolute;left:0;top:0;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;background:var(--blue);z-index:4;pointer-events:none;will-change:transform}
+.tracer{position:absolute;top:0;bottom:0;width:0;left:var(--gutter);pointer-events:none;z-index:4}
+.tracer.r{left:auto;right:var(--gutter)}
+.tracer i{position:absolute;left:-.5px;top:0;width:1px;height:100%;background:var(--blue);transform-origin:top;transform:scaleY(0);will-change:transform}
+.tracer b{position:absolute;left:-4.5px;top:-4.5px;width:9px;height:9px;background:var(--blue);will-change:transform}
+.dark .tracer i{background:rgba(255,255,255,.55)}
 
 /* HERO */
 .hero{position:relative;height:450vh;background:var(--ink)}
@@ -197,6 +201,7 @@ footer{position:relative;z-index:2}
 
 /* MOBILE */
 @media (max-width:860px){
+  .tracer{display:none}
   .links{display:none}
   .burger{display:block}
   .sheet{display:grid;position:fixed;left:0;right:0;top:calc(var(--nav-h) + env(safe-area-inset-top,0px));z-index:49;background:var(--ink);padding:1rem var(--gutter) 1.5rem;gap:.25rem;transform:translateY(-8px);opacity:0;pointer-events:none;transition:transform .32s var(--ease),opacity .32s var(--ease)}
@@ -252,7 +257,6 @@ footer{position:relative;z-index:2}
 
 <main class="page" id="top">
   <svg class="rails" id="rails" aria-hidden="true"><path id="railPath" d=""></path></svg>
-  <div class="traveller" id="traveller" aria-hidden="true"></div>
 
   <section class="hero" id="hero" data-nav-theme="scrub" aria-label="Introduction">
     <div class="stage">
@@ -726,39 +730,36 @@ if (hasGL) {
   markHT.g = g;
 }
 
-/* ---------- Frame rails + traveller ---------- */
-const railsSvg = document.getElementById('rails'), railPath = document.getElementById('railPath'), trav = document.getElementById('traveller'), page = document.querySelector('.page');
-let railLen = 0, railSamples = [];
+/* ---------- Frame rails + tracers ---------- */
+const railsSvg = document.getElementById('rails'), railPath = document.getElementById('railPath'), page = document.querySelector('.page');
 function buildRails() {
   const pr = page.getBoundingClientRect(), W = pr.width, top0 = pr.top + scrollY;
   railsSvg.setAttribute('viewBox', `0 0 ${W} ${page.offsetHeight}`); railsSvg.setAttribute('width', W); railsSvg.setAttribute('height', page.offsetHeight);
   const wrap = document.querySelector('#how .wrap'), cs = getComputedStyle(wrap);
   const wr = wrap.getBoundingClientRect(); const L = wr.left - pr.left + parseFloat(cs.paddingLeft) - .5, R = wr.right - pr.left - parseFloat(cs.paddingRight) + .5;
   const secs = [...document.querySelectorAll('[data-rail]')].map(s => { const r = s.getBoundingClientRect(); return [r.top + scrollY - top0, r.bottom + scrollY - top0]; });
-  let d = `M${L} ${secs[0][0]}`, side = 0;
-  secs.forEach(([a, b], i) => {
-    const x = side ? R : L, ox = side ? L : R;
-    d += ` M${ox} ${a} V${b} M${x} ${a} V${b}`;                    // both rails (static frame)
-  });
-  // traveller route: zig-zags between rails at each section boundary
-  let route = `M${L} ${secs[0][0]}`; let x = L;
-  secs.forEach(([a, b], i) => { route += ` V${b}`; if (i < secs.length - 1) { x = x === L ? R : L; route += ` H${x}`; } });
-  railPath.setAttribute('d', d + ' ' + secs.map(([a, b]) => `M${L} ${a} H${R}`).join(' '));
-  const tmp = document.createElementNS('http://www.w3.org/2000/svg', 'path'); tmp.setAttribute('d', route); railsSvg.appendChild(tmp);
-  railLen = tmp.getTotalLength(); railSamples = [];
-  for (let s = 0; s <= railLen; s += 6) { const pt = tmp.getPointAtLength(s); railSamples.push([pt.x, pt.y]); }
-  tmp.remove();
+  railPath.setAttribute('d', secs.map(([a, b]) => `M${L} ${a} V${b} M${R} ${a} V${b} M${L} ${a} H${R}`).join(' '));
 }
-function travFrame() {
-  if (!railSamples.length) return;
-  const pr = page.getBoundingClientRect(); const yDoc = innerHeight * .62 - pr.top;
-  // index where the route reaches the reading line; horizontal runs animate as y crosses a boundary
-  let i = 0; while (i < railSamples.length - 1 && railSamples[i + 1][1] <= yDoc) i++;
-  let j = i; while (j < railSamples.length - 1 && railSamples[j + 1][1] === railSamples[i][1]) j++;
-  let pt = railSamples[i];
-  if (j > i) { const by = railSamples[i][1], f = clamp((yDoc - by) / 120 + .5); pt = railSamples[Math.round(lerp(i, j, ss(f)))]; }
-  if (railSamples[0][1] > yDoc || railSamples[railSamples.length - 1][1] < yDoc) trav.style.opacity = 0; else trav.style.opacity = 1;
-  trav.style.transform = `translate(${pt[0]}px,${pt[1]}px)`;
+// One tracer per pinned chapter: the stage holds still, so a square running down its rail
+// (alternating left/right) reads as the drawing being traced. Position is eased toward the
+// scroll target every frame so it glides instead of stepping.
+const tracers = [...document.querySelectorAll('[data-track]')].map((track, i) => {
+  const pin = track.querySelector('.pin'), el = document.createElement('div');
+  el.className = 'tracer' + (i % 2 ? ' r' : ''); el.setAttribute('aria-hidden', 'true'); el.innerHTML = '<i></i><b></b>';
+  pin.appendChild(el);
+  return { track, pin, line: el.firstChild, dot: el.lastChild, cur: -1 };
+});
+function tracerFrame(dt) {
+  const k = 1 - Math.pow(1 - .18, dt / 16.7);                      // frame-rate independent easing
+  for (const t of tracers) {
+    if (mobile() || !visible(t.track)) { t.cur = -1; continue; }
+    const target = progress(t.track);
+    t.cur = (t.cur < 0 || RM) ? target : t.cur + (target - t.cur) * k;
+    if (Math.abs(target - t.cur) < 1e-4) t.cur = target;
+    const h = t.pin.clientHeight, y = t.cur * h;
+    t.line.style.transform = `scaleY(${t.cur.toFixed(4)})`;
+    t.dot.style.transform = `translate3d(0,${y.toFixed(2)}px,0)`;
+  }
 }
 
 /* ---------- Main loop ---------- */
@@ -774,7 +775,7 @@ function tick(now) {
   const dt = Math.min(64, now - last); last = now;
   if (lenis) { try { lenis.raf(now); } catch (e) { lenis.destroy(); lenis = null; } }
   if (!hidden) {
-    heroFrame(); navFrame(); howFrame(); featFrame(); heatFrame(); scaleFrame(dt); changeFrame(); miscFrame(); travFrame();
+    heroFrame(); navFrame(); howFrame(); featFrame(); heatFrame(); scaleFrame(dt); changeFrame(); miscFrame(); tracerFrame(dt);
     if (markHT && visible(markCanvas)) { if (!RM) markHT.g.rotation.y += dt / 15000 * Math.PI * 2; markHT.render(); }
   }
   requestAnimationFrame(tick);
