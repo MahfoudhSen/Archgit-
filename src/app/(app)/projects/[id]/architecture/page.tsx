@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { GitCommitHorizontal, Sparkles, Workflow } from "lucide-react";
 
-import { ArchitectureMap } from "@/components/architecture/architecture-map";
+import { ArchitectureViews } from "@/components/architecture/architecture-views";
 import { EmptyState } from "@/components/app/empty-state";
 import { AnalyzePanel } from "@/components/project/analyze-panel";
 import { Button } from "@/components/ui/button";
@@ -78,7 +78,7 @@ export default async function ProjectArchitecturePage({ params }: PageProps<"/pr
           </Link>
         </p>
       </div>
-      <ArchitectureMap architecture={architecture} fileUrlBase={fileUrlBase} />
+      <ArchitectureViews architecture={architecture} fileUrlBase={fileUrlBase} />
     </div>
   );
 }
