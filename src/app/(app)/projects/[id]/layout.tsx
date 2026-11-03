@@ -1,6 +1,7 @@
 import { GitBranch } from "lucide-react";
 
 import { GitHubIcon } from "@/components/brand";
+import { ProjectFrame } from "@/components/project/project-frame";
 import { ProjectTabs } from "@/components/project/project-tabs";
 import { getProjectOr404 } from "@/server/projects";
 
@@ -9,7 +10,7 @@ export default async function ProjectLayout({ children, params }: LayoutProps<"/
   const project = await getProjectOr404(id);
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-6 px-4 py-8 sm:px-8">
+    <ProjectFrame>
       <div className="space-y-4">
         <div className="space-y-1">
           <h1 className="truncate text-2xl font-semibold tracking-tight">{project.name}</h1>
@@ -38,6 +39,6 @@ export default async function ProjectLayout({ children, params }: LayoutProps<"/
         <ProjectTabs projectId={project.id} />
       </div>
       {children}
-    </div>
+    </ProjectFrame>
   );
 }
