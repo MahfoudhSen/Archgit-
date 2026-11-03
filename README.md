@@ -17,6 +17,11 @@ The full product and engineering spec lives in the project files at
   Python, Go and JVM), architecture extraction into `projects.architecture_state`
   JSON, AI-written descriptions and project summary, and the interactive React
   Flow map (zoom, pan, select, expand, layer filters, inspector).
+- **Code editor (added after Sprint 3):** a Monaco editor tab on every project.
+  It opens analyzed files from GitHub and shows a live control-flow graph and
+  syntax tree, with custom highlighting from the AST. A Run button compiles and
+  runs the open file based on its extension. Edits stay in the browser; nothing
+  is written back to GitHub.
 
 ## Stack
 
@@ -63,6 +68,17 @@ The full product and engineering spec lives in the project files at
    npm install
    npm run dev
    ```
+
+## Running code in the editor
+
+- **JavaScript, TypeScript and Python** run in the browser, with nothing to set
+  up. Code runs in a Worker inside a sandboxed iframe with no origin, so it can't
+  use the user's session, and a CSP blocks its network access.
+- **C, C++, Java, Go, Rust, C#, Ruby, PHP, Kotlin, Swift, Bash, Lua, Perl, R, Dart
+  and Scala** need a compile server. Host
+  [Piston](https://github.com/engineer-man/piston), install the language
+  packages you want, and set `CODE_RUNNER_URL` to its address. Don't expose
+  Piston publicly: only this app's `/api/run` route should reach it.
 
 ## Scripts
 
@@ -132,6 +148,10 @@ supabase/
   Code excerpts sent to the AI provider are short, capped, and scrubbed of
   hard-coded keys first. The model can only name and describe components the
   static analysis found; it cannot add nodes or connections.
+- The editor's file route only returns paths listed in the latest analysis that
+  still pass the secret and ignore rules. Contents are read from GitHub with the
+  user's token and never stored on the server. Edits stay in the browser's
+  localStorage. Monaco's static files load from jsDelivr, pinned to one version.
 - Without `AI_PROVIDER_KEY`, or once a user's monthly AI actions are used up,
   the map still builds from code analysis alone.
 
