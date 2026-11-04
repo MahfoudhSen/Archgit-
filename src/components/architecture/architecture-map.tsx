@@ -17,6 +17,7 @@ import {
   ReactFlowProvider,
   useReactFlow,
 } from "@xyflow/react";
+import { Maximize, Minimize } from "lucide-react";
 
 import { gsap, MOTION_OK, useGSAP } from "@/components/motion/gsap";
 import { edgesToDraw, focusedNode } from "@/lib/architecture/edge-visibility";
@@ -63,6 +64,7 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
   const [hiddenLayers, setHiddenLayers] = useState<Set<LayerId>>(() => new Set(restored?.hiddenLayers as LayerId[] | undefined));
   const viewport = useRef(restored?.viewport ?? null);
   const [relayout, setRelayout] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const [ready, setReady] = useState(false);
 
   const toggleExpanded = useCallback((id: string) => {
@@ -228,6 +230,41 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
     });
   };
 
+  const enterFullscreen = () => {
+    setFullscreen(true);
+    // Filling the browser window still works where real full screen isn't allowed.
+    scope.current?.requestFullscreen?.().catch(() => {});
+  };
+  const exitFullscreen = useCallback(() => {
+    setFullscreen(false);
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!fullscreen) return;
+    const onChange = () => {
+      if (!document.fullscreenElement) setFullscreen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") exitFullscreen();
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [fullscreen, exitFullscreen]);
+
+  // Refit once the canvas has its new size.
+  const fittedFullscreen = useRef(fullscreen);
+  useEffect(() => {
+    if (fittedFullscreen.current === fullscreen) return;
+    fittedFullscreen.current = fullscreen;
+    const timer = setTimeout(() => fitView({ padding: 0.15, duration: 300 }), 150);
+    return () => clearTimeout(timer);
+  }, [fullscreen, fitView]);
+
   // Refit when layers are shown or hidden.
   const fittedLayers = useRef(hiddenLayers);
   useEffect(() => {
@@ -268,6 +305,15 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
   );
 
   const selected = selectedId ? architecture.nodes.find((n) => n.id === selectedId) : undefined;
+  const inspector = selected ? (
+    <Inspector
+      node={selected}
+      architecture={architecture}
+      fileUrl={(path) => (fileUrlBase ? `${fileUrlBase}${path.split("/").map(encodeURIComponent).join("/")}` : null)}
+      onSelect={setSelectedId}
+      onClose={() => setSelectedId(null)}
+    />
+  ) : null;
   const usedLayers = LAYERS.filter((layer) => architecture.nodes.some((n) => n.layer === layer.id));
 
   return (
@@ -304,7 +350,10 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
         <div
           ref={scope}
           className={cn(
-            "vp-flow bg-card/40 relative h-[min(72vh,760px)] min-h-[480px] overflow-hidden rounded-xl border",
+            "vp-flow overflow-hidden",
+            fullscreen
+              ? "bg-background fixed inset-0 z-50 h-svh w-screen"
+              : "bg-card/40 relative h-[min(72vh,760px)] min-h-[480px] rounded-xl border",
             relayout && "vp-relayout",
           )}
         >
@@ -353,6 +402,17 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
               style={{ width: 160, height: 110 }}
             />
           </ReactFlow>
+          <button
+            type="button"
+            onClick={fullscreen ? exitFullscreen : enterFullscreen}
+            className="bg-card hover:bg-accent absolute top-3 right-3 z-10 flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium"
+          >
+            {fullscreen ? <Minimize className="size-3.5" /> : <Maximize className="size-3.5" />}
+            {fullscreen ? "Exit full screen" : "Full screen"}
+          </button>
+          {fullscreen && inspector ? (
+            <div className="absolute top-14 right-3 bottom-3 z-10 w-80 max-w-[calc(100vw-1.5rem)]">{inspector}</div>
+          ) : null}
           {!selected ? (
             <p className="text-muted-foreground bg-card/80 pointer-events-none absolute top-3 left-3 rounded-md border px-2.5 py-1 text-xs backdrop-blur">
               Click a component to see what it does
@@ -363,15 +423,7 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
       <div className="lg:pt-10">
         {selected ? (
           <div className="lg:sticky lg:top-6 lg:h-[min(72vh,760px)]">
-            <Inspector
-              node={selected}
-              architecture={architecture}
-              fileUrl={(path) =>
-                fileUrlBase ? `${fileUrlBase}${path.split("/").map(encodeURIComponent).join("/")}` : null
-              }
-              onSelect={setSelectedId}
-              onClose={() => setSelectedId(null)}
-            />
+            {fullscreen ? null : inspector}
           </div>
         ) : (
           <Legend />
