@@ -280,7 +280,7 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
   useEffect(() => {
     if (fittedFullscreen.current === fullscreen) return;
     fittedFullscreen.current = fullscreen;
-    const timer = setTimeout(() => fitView({ padding: 0.15, duration: 300 }), 150);
+    const timer = setTimeout(() => fitView({ padding: 0.15, minZoom: 0.45, duration: 300 }), 150);
     return () => clearTimeout(timer);
   }, [fullscreen, fitView]);
 
@@ -291,7 +291,7 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
     if (fittedLayers.current === hiddenLayers && fittedProject.current === project) return;
     fittedLayers.current = hiddenLayers;
     fittedProject.current = project;
-    const frame = requestAnimationFrame(() => fitView({ padding: 0.15, duration: 300 }));
+    const frame = requestAnimationFrame(() => fitView({ padding: 0.15, minZoom: 0.45, duration: 300 }));
     return () => cancelAnimationFrame(frame);
   }, [hiddenLayers, project, fitView]);
 
