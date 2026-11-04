@@ -21,6 +21,7 @@ import {
 import { gsap, MOTION_OK, useGSAP } from "@/components/motion/gsap";
 import { edgesToDraw, focusedNode } from "@/lib/architecture/edge-visibility";
 import { layoutArchitecture, NODE_WIDTH } from "@/lib/architecture/layout";
+import { recallMap, rememberMap } from "@/lib/architecture/map-memory";
 import { type Architecture, LAYERS, type LayerId, RELATIONSHIP_LABELS } from "@/lib/architecture/types";
 import { cn } from "@/lib/utils";
 import { type ArchFlowNode, ArchNode, LAYER_COLORS, type LaneFlowNode, LaneNode, nodeHeight } from "./arch-node";
@@ -30,6 +31,8 @@ const nodeTypes: NodeTypes = { arch: ArchNode, lane: LaneNode };
 const LANE_INSET = 32;
 
 type Props = {
+  /** Separates one project's remembered map from another's. */
+  projectId: string;
   architecture: Architecture;
   /** Base for file links, e.g. https://github.com/owner/repo/blob/<sha>/ */
   fileUrlBase: string | null;
@@ -43,13 +46,22 @@ export function ArchitectureMap(props: Props) {
   );
 }
 
-function MapCanvas({ architecture, fileUrlBase }: Props) {
+function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
   const { fitView } = useReactFlow();
   const scope = useRef<HTMLDivElement>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const [hiddenLayers, setHiddenLayers] = useState<Set<LayerId>>(() => new Set());
+  // A new analysis is a new map, so it starts fresh.
+  const memoryKey = `${projectId}:${architecture.generatedAt}`;
+  const [restored] = useState(() =>
+    recallMap(
+      memoryKey,
+      architecture.nodes.map((node) => node.id),
+    ),
+  );
+  const [selectedId, setSelectedId] = useState<string | null>(restored?.selectedId ?? null);
+  const [hoveredId, setHoveredId] = useState<string | null>(restored?.litId ?? null);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(restored?.expanded));
+  const [hiddenLayers, setHiddenLayers] = useState<Set<LayerId>>(() => new Set(restored?.hiddenLayers as LayerId[] | undefined));
+  const viewport = useRef(restored?.viewport ?? null);
   const [relayout, setRelayout] = useState(false);
   const [ready, setReady] = useState(false);
 
@@ -62,6 +74,17 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
       return next;
     });
   }, []);
+
+  const remember = useCallback(() => {
+    rememberMap(memoryKey, {
+      selectedId,
+      litId: hoveredId,
+      expanded: [...expanded],
+      hiddenLayers: [...hiddenLayers],
+      viewport: viewport.current,
+    });
+  }, [memoryKey, selectedId, hoveredId, expanded, hiddenLayers]);
+  useEffect(remember, [remember]);
 
   useEffect(() => {
     if (!relayout) return;
@@ -206,12 +229,10 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
   };
 
   // Refit when layers are shown or hidden.
-  const firstFit = useRef(true);
+  const fittedLayers = useRef(hiddenLayers);
   useEffect(() => {
-    if (firstFit.current) {
-      firstFit.current = false;
-      return;
-    }
+    if (fittedLayers.current === hiddenLayers) return;
+    fittedLayers.current = hiddenLayers;
     const frame = requestAnimationFrame(() => fitView({ padding: 0.15, duration: 300 }));
     return () => cancelAnimationFrame(frame);
   }, [hiddenLayers, fitView]);
@@ -219,7 +240,8 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
   // Build-in once the canvas is ready: layers appear top to bottom.
   useGSAP(
     () => {
-      if (!ready) return;
+      // Coming back continues the map, so there's nothing to build in.
+      if (!ready || restored) return;
       const mm = gsap.matchMedia();
       mm.add(MOTION_OK, () => {
         const tl = gsap.timeline();
@@ -242,7 +264,7 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
       });
       return () => mm.revert();
     },
-    { scope, dependencies: [ready] },
+    { scope, dependencies: [ready, restored] },
   );
 
   const selected = selectedId ? architecture.nodes.find((n) => n.id === selectedId) : undefined;
@@ -304,7 +326,12 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
             nodesDraggable={false}
             nodesConnectable={false}
             edgesFocusable={false}
-            fitView
+            fitView={!restored?.viewport}
+            defaultViewport={restored?.viewport ?? undefined}
+            onMoveEnd={(_, next) => {
+              viewport.current = next;
+              remember();
+            }}
             fitViewOptions={{ padding: 0.15, minZoom: 0.45 }}
             minZoom={0.2}
             maxZoom={2}
