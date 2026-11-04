@@ -18,6 +18,7 @@ import {
 } from "@xyflow/react";
 
 import { gsap, MOTION_OK, useGSAP } from "@/components/motion/gsap";
+import { edgesToDraw, focusedNode } from "@/lib/architecture/edge-visibility";
 import { layoutArchitecture, NODE_WIDTH } from "@/lib/architecture/layout";
 import { type Architecture, LAYERS, type LayerId, RELATIONSHIP_LABELS } from "@/lib/architecture/types";
 import { cn } from "@/lib/utils";
@@ -87,7 +88,7 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
     [visible, expanded],
   );
 
-  const focusId = selectedId ?? hoveredId;
+  const focusId = focusedNode(selectedId, hoveredId);
   const related = useMemo(() => {
     if (!focusId) return null;
     const ids = new Set([focusId]);
@@ -129,7 +130,7 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
           node,
           expanded: isExpanded,
           height: nodeHeight(node, isExpanded),
-          dimmed: related !== null && !related.has(node.id),
+          dimmed: related !== null && !related.has(node.id) && node.id !== selectedId,
           related: related !== null && related.has(node.id) && node.id !== focusId,
           onToggle: toggleExpanded,
         },
@@ -140,13 +141,11 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
 
   // Labels only when they stay readable; the inspector lists every relationship.
   const showLabels =
-    selectedId !== null && visible.edges.filter((e) => e.source === selectedId || e.target === selectedId).length <= 6;
+    focusId !== null && visible.edges.filter((e) => e.source === focusId || e.target === focusId).length <= 6;
 
   const edges = useMemo<Edge[]>(
     () =>
-      visible.edges
-        // Links to shared helper code would tangle the overview; show them for the focused part only.
-        .filter((edge) => edge.relationship !== "imports" || edge.source === focusId || edge.target === focusId)
+      edgesToDraw(visible.edges, focusId)
         .map((edge) => {
           const active = focusId !== null && (edge.source === focusId || edge.target === focusId);
           const faded = focusId !== null && !active;
@@ -174,7 +173,7 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
               stroke: color,
               strokeWidth: active ? 1.75 : Math.min(1 + edge.weight * 0.08, 1.75),
               strokeDasharray: soft && !active ? "4 4" : undefined,
-              opacity: faded ? 0.08 : active ? 1 : 0.45,
+              opacity: faded ? 0.2 : active ? 1 : 0.45,
               transition: "opacity 200ms, stroke 200ms",
             },
           };
@@ -356,10 +355,13 @@ function Legend() {
           Each box is a part of your app. Bands group them into layers, from what users see down to where data lives.
         </li>
         <li>
-          Arrows point from a part to what it uses. Links to shared helper code show as dashed arrows when you select a
-          box.
+          Arrows point from a part to what it uses. Dashed arrows are links to shared helper code. On very large maps,
+          those appear when you point at or select a box.
         </li>
-        <li>Click a box to see its files and connections. Use the arrow on a box to list its files in place.</li>
+        <li>
+          Point at any box to light up its connections. Click one to see its details, and click empty space to clear it.
+          Use the arrow on a box to list its files in place.
+        </li>
       </ul>
     </div>
   );
