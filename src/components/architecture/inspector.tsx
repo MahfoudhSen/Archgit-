@@ -30,8 +30,16 @@ export function Inspector({
   onClose: () => void;
 }) {
   const byId = new Map(architecture.nodes.map((n) => [n.id, n]));
-  const usedBy = architecture.edges.filter((e) => e.target === node.id && byId.has(e.source));
-  const dependsOn = architecture.edges.filter((e) => e.source === node.id && byId.has(e.target));
+  const incoming = architecture.edges.filter((e) => e.target === node.id && byId.has(e.source));
+  const outgoing = architecture.edges.filter((e) => e.source === node.id && byId.has(e.target));
+  // A saved file runs from the part that writes it to the part that reads it, so it isn't "used by".
+  const isData = (e: { relationship: string }) => e.relationship === "shares-data";
+  const usedBy = incoming.filter((e) => !isData(e));
+  const dependsOn = outgoing.filter((e) => !isData(e));
+  const dataFrom = incoming.filter(isData);
+  const dataTo = outgoing.filter(isData);
+  const hasDataLinks = dataFrom.length + dataTo.length > 0;
+  const fileNames = (files: string[] | undefined) => (files ?? []).map((file) => file.split("/").pop()).join(", ");
   const Icon = NODE_ICONS[node.type];
   const layer = LAYERS.find((l) => l.id === node.layer);
 
@@ -102,22 +110,47 @@ export function Inspector({
           </section>
         ) : null}
 
-        <Connections
-          title="Used by"
-          icon={<ArrowUpLeft className="size-3.5" />}
-          items={usedBy.map((e) => ({ id: e.source, label: `${RELATIONSHIP_LABELS[e.relationship]} this` }))}
-          byId={byId}
-          onSelect={onSelect}
-          empty="Nothing in the app uses this directly."
-        />
-        <Connections
-          title="Depends on"
-          icon={<ArrowDownRight className="size-3.5" />}
-          items={dependsOn.map((e) => ({ id: e.target, label: RELATIONSHIP_LABELS[e.relationship] }))}
-          byId={byId}
-          onSelect={onSelect}
-          empty="This doesn't depend on other parts of the app."
-        />
+        {dataFrom.length ? (
+          <Connections
+            title="Gets data from"
+            icon={<ArrowUpLeft className="size-3.5" />}
+            items={dataFrom.map((e) => ({ id: e.source, label: fileNames(e.dataFiles) }))}
+            byId={byId}
+            onSelect={onSelect}
+            empty=""
+          />
+        ) : null}
+        {dataTo.length ? (
+          <Connections
+            title="Sends data to"
+            icon={<ArrowDownRight className="size-3.5" />}
+            items={dataTo.map((e) => ({ id: e.target, label: fileNames(e.dataFiles) }))}
+            byId={byId}
+            onSelect={onSelect}
+            empty=""
+          />
+        ) : null}
+        {usedBy.length || !hasDataLinks ? (
+          <Connections
+            title="Used by"
+            icon={<ArrowUpLeft className="size-3.5" />}
+            items={usedBy.map((e) => ({ id: e.source, label: `${RELATIONSHIP_LABELS[e.relationship]} this` }))}
+            byId={byId}
+            onSelect={onSelect}
+            empty="Nothing in the app uses this directly."
+          />
+        ) : null}
+        {dependsOn.length || !hasDataLinks ? (
+          <Connections
+            title="Depends on"
+            icon={<ArrowDownRight className="size-3.5" />}
+            items={dependsOn.map((e) => ({ id: e.target, label: RELATIONSHIP_LABELS[e.relationship] }))}
+            byId={byId}
+            onSelect={onSelect}
+            empty="This doesn't depend on other parts of the app."
+          />
+  
+        ) : null}
 
         {node.concepts.length ? (
           <section className="space-y-2">
