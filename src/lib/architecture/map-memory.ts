@@ -8,6 +8,8 @@ export type MapMemory = {
   litId: string | null;
   expanded: string[];
   hiddenLayers: string[];
+  /** The project being shown when a repository holds several; null means all of them. */
+  project: string | null;
   viewport: { x: number; y: number; zoom: number } | null;
 };
 

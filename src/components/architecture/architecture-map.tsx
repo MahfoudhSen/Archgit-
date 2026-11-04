@@ -39,6 +39,13 @@ type Props = {
   fileUrlBase: string | null;
 };
 
+/** "best_model.pkl" or "best_model.pkl + 2 more". */
+function dataLabel(files: string[] | undefined): string {
+  if (!files?.length) return RELATIONSHIP_LABELS["shares-data"];
+  const name = files[0]!.split("/").pop()!;
+  return files.length > 1 ? `${name} + ${files.length - 1} more` : name;
+}
+
 export function ArchitectureMap(props: Props) {
   return (
     <ReactFlowProvider>
@@ -62,6 +69,7 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
   const [hoveredId, setHoveredId] = useState<string | null>(restored?.litId ?? null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(restored?.expanded));
   const [hiddenLayers, setHiddenLayers] = useState<Set<LayerId>>(() => new Set(restored?.hiddenLayers as LayerId[] | undefined));
+  const [project, setProject] = useState<string | null>(restored?.project ?? null);
   const viewport = useRef(restored?.viewport ?? null);
   const [relayout, setRelayout] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -83,9 +91,10 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
       litId: hoveredId,
       expanded: [...expanded],
       hiddenLayers: [...hiddenLayers],
+      project,
       viewport: viewport.current,
     });
-  }, [memoryKey, selectedId, hoveredId, expanded, hiddenLayers]);
+  }, [memoryKey, selectedId, hoveredId, expanded, hiddenLayers, project]);
   useEffect(remember, [remember]);
 
   useEffect(() => {
@@ -95,11 +104,11 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
   }, [relayout]);
 
   const visible = useMemo(() => {
-    const nodes = architecture.nodes.filter((n) => !hiddenLayers.has(n.layer));
+    const nodes = architecture.nodes.filter((n) => !hiddenLayers.has(n.layer) && (!project || n.project === project));
     const ids = new Set(nodes.map((n) => n.id));
     const edges = architecture.edges.filter((e) => ids.has(e.source) && ids.has(e.target));
     return { nodes, edges, ids };
-  }, [architecture, hiddenLayers]);
+  }, [architecture, hiddenLayers, project]);
 
   const layout = useMemo(
     () =>
@@ -182,12 +191,22 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
           const active = focusId !== null && (edge.source === focusId || edge.target === focusId);
           const faded = focusId !== null && !active;
           const soft = edge.relationship === "imports";
-          const color = active ? "var(--primary)" : "color-mix(in oklch, var(--foreground) 55%, transparent)";
+          const isData = edge.relationship === "shares-data";
+          const color = active
+            ? "var(--primary)"
+            : isData
+              ? "var(--layer-external)"
+              : "color-mix(in oklch, var(--foreground) 55%, transparent)";
           return {
             id: edge.id,
             source: edge.source,
             target: edge.target,
-            label: active && showLabels ? RELATIONSHIP_LABELS[edge.relationship] : undefined,
+            label:
+              active && showLabels
+                ? isData
+                  ? dataLabel(edge.dataFiles)
+                  : RELATIONSHIP_LABELS[edge.relationship]
+                : undefined,
             labelStyle: { fill: "var(--foreground)", fontSize: 11 },
             labelBgStyle: { fill: "var(--card)" },
             labelBgPadding: [6, 3] as [number, number],
@@ -204,7 +223,7 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
             style: {
               stroke: color,
               strokeWidth: active ? 1.75 : Math.min(1 + edge.weight * 0.08, 1.75),
-              strokeDasharray: soft && !active ? "4 4" : undefined,
+              strokeDasharray: isData ? "2 5" : soft && !active ? "4 4" : undefined,
               opacity: faded ? 0.25 : active ? 1 : 0.8,
               transition: "opacity 200ms, stroke 200ms",
             },
@@ -265,14 +284,16 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
     return () => clearTimeout(timer);
   }, [fullscreen, fitView]);
 
-  // Refit when layers are shown or hidden.
+  // Refit when layers are shown or hidden, or another project is picked.
   const fittedLayers = useRef(hiddenLayers);
+  const fittedProject = useRef(project);
   useEffect(() => {
-    if (fittedLayers.current === hiddenLayers) return;
+    if (fittedLayers.current === hiddenLayers && fittedProject.current === project) return;
     fittedLayers.current = hiddenLayers;
+    fittedProject.current = project;
     const frame = requestAnimationFrame(() => fitView({ padding: 0.15, duration: 300 }));
     return () => cancelAnimationFrame(frame);
-  }, [hiddenLayers, fitView]);
+  }, [hiddenLayers, project, fitView]);
 
   // Build-in once the canvas is ready: layers appear top to bottom.
   useGSAP(
@@ -315,10 +336,35 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
     />
   ) : null;
   const usedLayers = LAYERS.filter((layer) => architecture.nodes.some((n) => n.layer === layer.id));
+  const projects = [...new Set(architecture.nodes.flatMap((n) => (n.project ? [n.project] : [])))];
+  const noConnections = visible.nodes.length > 1 && visible.edges.length === 0;
 
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
       <div className="min-w-0 space-y-3">
+        {projects.length > 1 ? (
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Choose a project">
+            <span className="text-muted-foreground text-xs">Projects in this repository:</span>
+            {[null, ...projects].map((name) => (
+              <button
+                key={name ?? "all"}
+                type="button"
+                aria-pressed={project === name}
+                onClick={() => {
+                  setProject(name);
+                  setSelectedId(null);
+                  setHoveredId(null);
+                }}
+                className={cn(
+                  "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
+                  project === name ? "bg-primary text-primary-foreground border-primary" : "hover:bg-accent",
+                )}
+              >
+                {name ?? "All"}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Show layers">
           {usedLayers.map((layer) => {
             const hidden = hiddenLayers.has(layer.id);
@@ -402,6 +448,17 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
               style={{ width: 160, height: 110 }}
             />
           </ReactFlow>
+          {noConnections ? (
+            <p
+              role="status"
+              className="bg-card/95 absolute bottom-3 left-1/2 z-10 w-[min(32rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-lg border p-3 text-sm backdrop-blur"
+            >
+              <span className="font-medium">No connections found.</span>{" "}
+              <span className="text-muted-foreground">
+                These parts may still work together, but Vilopran found no imports, API calls, or saved files they share.
+              </span>
+            </p>
+          ) : null}
           <button
             type="button"
             onClick={fullscreen ? exitFullscreen : enterFullscreen}
@@ -443,7 +500,8 @@ function Legend() {
         </li>
         <li>
           Arrows point from a part to what it uses. Dashed arrows are links to shared helper code. Very large maps show
-          the strongest of those, and all of a box&apos;s links when you point at or select it.
+          the strongest of those, and all of a box&apos;s links when you point at or select it. Dotted arrows mean one
+          part saves a file that another part loads.
         </li>
         <li>
           Point at any box to light up its connections, which stay lit until you point at another box. Click a box to see

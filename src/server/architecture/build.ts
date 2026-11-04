@@ -7,9 +7,11 @@ import {
   type Relationship,
 } from "@/lib/architecture/types";
 import type { DetectedFramework } from "@/server/ingestion/detect";
-import { type Classification, classifyFile } from "./classify";
+import { type Classification, classifyFile, humanize } from "./classify";
 import { databaseForOrm, type ExternalService, externalForPackage } from "./externals";
+import { extractDataFlows, linkDataFlows, type DataFlows } from "./data-flows";
 import { extractImports } from "./imports";
+import { commonRoot, detectProjects, projectOf, type RepoProject } from "./projects";
 import { createResolver } from "./resolve";
 
 /**
@@ -44,8 +46,32 @@ const OTHER_NAMES: Partial<Record<NodeType, string>> = {
   utility: "Other shared code",
 };
 
+const STREAMLIT_IMPORT = /^[ \t]*(?:import[ \t]+streamlit\b|from[ \t]+streamlit\b)/m;
+
+/** "1_🌐_Community_Insights.py" -> "Community Insights". */
+function scriptName(path: string): string {
+  const base = path.slice(path.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "");
+  return humanize(base.replace(/^\d+[_-]*/, "").replace(/[^\p{L}\p{N}_ -]+/gu, " ")) || "Script";
+}
+
+const scriptSlug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "script";
+
+/**
+ * A Streamlit file is a screen. A script that shares data with another runs on
+ * its own, so it gets its own box instead of being folded into a group, where
+ * its connections would be invisible.
+ */
+function standaloneClassification(path: string, text: string | undefined, sharesData: boolean): Classification | null {
+  if (!path.endsWith(".py") || text === undefined) return null;
+  const name = scriptName(path);
+  if (STREAMLIT_IMPORT.test(text)) return { key: `page:${scriptSlug(name)}`, type: "page", layer: "frontend", resource: name, entry: true };
+  if (sharesData) return { key: `script:${scriptSlug(name)}`, type: "service", layer: "backend", resource: name };
+  return null;
+}
+
 function nodeName(group: Group): string {
   const r = group.resource;
+  if (group.key.startsWith("script:")) return `${r} script`;
   if (group.key.endsWith(":other")) return OTHER_NAMES[group.type] ?? "Other";
   switch (group.type) {
     case "page":
@@ -108,6 +134,9 @@ function describe(group: Group, frameworks: Set<string>): { description: string;
       if (group.key === "service:entry") {
         return { description: "Starts the application and wires its parts together.", concepts: ["Application entry point"] };
       }
+      if (group.key.startsWith("script:")) {
+        return { description: "A script you run on its own, which passes data to other parts through saved files.", concepts: ["Scripts", "Data pipelines"] };
+      }
       return {
         description: `Business logic for ${r || "the app"}, kept separate from the endpoints that call it.`,
         concepts: ["Business logic", "Separation of concerns"],
@@ -169,15 +198,26 @@ function capGroups(groups: Map<string, Group>, fileGroup: Map<string, string>) {
   }
 }
 
-export function buildArchitecture(input: BuildInput): Architecture {
+function buildOneProject(input: BuildInput, root: string): Architecture {
   const frameworks = new Set(input.frameworks.map((f) => f.name));
   const paths = input.files.map((f) => f.path);
+  const relative = (path: string) => (root ? path.slice(root.length + 1) : path);
+
+  // Connections through saved files, found first because they decide which scripts get their own box.
+  const flows = new Map<string, DataFlows>();
+  for (const path of paths) {
+    const text = input.contents.get(path);
+    if (text !== undefined && path.endsWith(".py")) flows.set(path, extractDataFlows(path, text));
+  }
+  const dataLinks = linkDataFlows(flows);
+  const dataScripts = new Set(dataLinks.flatMap((link) => [link.writer, link.reader]));
 
   // 1. Classify files into component groups.
   const groups = new Map<string, Group>();
   const fileGroup = new Map<string, string>();
   for (const path of paths) {
-    const classification = classifyFile(path, { frameworks });
+    const classification =
+      standaloneClassification(path, input.contents.get(path), dataScripts.has(path)) ?? classifyFile(relative(path), { frameworks });
     if (!classification) continue;
     let group = groups.get(classification.key);
     if (!group) {
@@ -299,6 +339,17 @@ export function buildArchitecture(input: BuildInput): Architecture {
     if (database) edgeWeights.set(`data:schema->${database.id}`, { source: "data:schema", target: database.id, weight: 1 });
   }
 
+  const dataEdges = new Map<string, { source: string; target: string; files: Set<string> }>();
+  for (const link of dataLinks) {
+    const source = fileGroup.get(link.writer);
+    const target = fileGroup.get(link.reader);
+    if (!source || !target || source === target) continue;
+    const id = `${source}=>${target}`;
+    const edge = dataEdges.get(id) ?? { source, target, files: new Set<string>() };
+    edge.files.add(link.file);
+    dataEdges.set(id, edge);
+  }
+
   const edges: ArchitectureEdge[] = [...edgeWeights.entries()]
     .filter(([, e]) => nodes.has(e.source) && nodes.has(e.target))
     .map(([id, e]) => {
@@ -307,6 +358,16 @@ export function buildArchitecture(input: BuildInput): Architecture {
         e.source === "data:schema" ? "defines" : externals.has(e.target) ? externals.get(e.target)!.relationship : relationshipFor(nodes.get(e.source)!.type, target);
       return { id, source: e.source, target: e.target, relationship, weight: e.weight };
     })
+    .concat(
+      [...dataEdges.entries()].map(([id, e]) => ({
+        id,
+        source: e.source,
+        target: e.target,
+        relationship: "shares-data" as const,
+        weight: e.files.size,
+        dataFiles: [...e.files].sort(),
+      })),
+    )
     .sort((a, b) => a.id.localeCompare(b.id));
 
   const sortedNodes = [...nodes.values()].sort(
@@ -327,8 +388,90 @@ export function buildArchitecture(input: BuildInput): Architecture {
   };
 }
 
+/** Projects that import each other's files are really one project. */
+function mergeConnectedProjects(input: BuildInput, projects: RepoProject[]): RepoProject[] {
+  const paths = input.files.map((f) => f.path);
+  const tsconfigs = new Map<string, string>();
+  const goMods = new Map<string, string>();
+  for (const [path, text] of input.contents) {
+    if (/(^|\/)(tsconfig|jsconfig)(\.[\w-]+)?\.json$/.test(path)) tsconfigs.set(path, text);
+    else if (/(^|\/)go\.mod$/.test(path)) goMods.set(path, text);
+  }
+  const resolve = createResolver({ paths, tsconfigs, goMods });
+
+  const parent = new Map(projects.map((project) => [project.root, project.root]));
+  const find = (root: string): string => (parent.get(root) === root ? root : find(parent.get(root)!));
+  for (const [path, text] of input.contents) {
+    const from = projectOf(path, projects);
+    if (!from) continue;
+    for (const specifier of extractImports(path, text).specifiers) {
+      const resolution = resolve(path, specifier);
+      if (resolution.kind !== "internal") continue;
+      for (const target of resolution.paths) {
+        const to = projectOf(target, projects);
+        if (to && to.root !== from.root) parent.set(find(to.root), find(from.root));
+      }
+    }
+  }
+
+  const merged = new Map<string, string[]>();
+  for (const project of projects) merged.set(find(project.root), [...(merged.get(find(project.root)) ?? []), project.root]);
+  return [...merged.values()].map((roots) => {
+    if (roots.length === 1) return projects.find((project) => project.root === roots[0])!;
+    const root = commonRoot(roots);
+    return { root, name: root.slice(root.lastIndexOf("/") + 1) };
+  });
+}
+
+/** Builds the map, keeping separate projects in one repository apart. */
+export function buildArchitecture(input: BuildInput): Architecture {
+  const detected = detectProjects(input.files.map((f) => f.path));
+  const projects = detected.length > 1 ? mergeConnectedProjects(input, detected) : detected;
+  if (projects.length <= 1) return buildOneProject(input, projects[0]?.root ?? "");
+
+  const now = input.now ?? new Date();
+  const seen = new Map<string, number>();
+  const parts = projects.map((project) => {
+    const inside = (path: string) => projectOf(path, [project]) !== undefined;
+    const base = scriptSlug(project.name || "project").slice(0, 40);
+    const count = (seen.get(base) ?? 0) + 1;
+    seen.set(base, count);
+    const map = buildOneProject(
+      {
+        ...input,
+        now,
+        files: input.files.filter((file) => inside(file.path)),
+        contents: new Map([...input.contents].filter(([path]) => inside(path))),
+      },
+      project.root,
+    );
+    return { project, prefix: count > 1 ? `${base}-${count}` : base, map };
+  });
+
+  const usedLayers = new Set(parts.flatMap(({ map }) => map.nodes.map((node) => node.layer)));
+  return {
+    version: 1,
+    generatedAt: now.toISOString(),
+    commitSha: input.commitSha,
+    snapshotId: input.snapshotId,
+    source: "static",
+    nodes: parts.flatMap(({ project, prefix, map }) => map.nodes.map((node) => ({ ...node, id: `${prefix}/${node.id}`, project: project.name }))),
+    edges: parts.flatMap(({ prefix, map }) =>
+      map.edges.map((edge) => ({ ...edge, id: `${prefix}/${edge.id}`, source: `${prefix}/${edge.source}`, target: `${prefix}/${edge.target}` })),
+    ),
+    layers: LAYERS.filter((layer) => usedLayers.has(layer.id)).map(({ id, name }) => ({ id, name })),
+    stats: {
+      filesMapped: parts.reduce((sum, { map }) => sum + map.stats.filesMapped, 0),
+      filesParsed: parts.reduce((sum, { map }) => sum + map.stats.filesParsed, 0),
+      importsResolved: parts.reduce((sum, { map }) => sum + map.stats.importsResolved, 0),
+    },
+  };
+}
+
 /** A short plain-language summary used until (or instead of) an AI summary. */
 export function staticSummary(architecture: Architecture, stack: string | null): string {
+  const projectNames = [...new Set(architecture.nodes.flatMap((node) => (node.project ? [node.project] : [])))];
+  if (projectNames.length > 1) return `This repository holds ${projectNames.length} separate projects: ${projectNames.join(", ")}.`;
   const count = (type: NodeType) => architecture.nodes.filter((n) => n.type === type).length;
   const parts: string[] = [];
   const pages = count("page");
