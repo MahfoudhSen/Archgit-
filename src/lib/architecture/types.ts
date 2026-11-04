@@ -41,6 +41,7 @@ export const RELATIONSHIPS = [
   "integrates",
   "defines",
   "imports",
+  "shares-data",
 ] as const;
 
 export type Relationship = (typeof RELATIONSHIPS)[number];
@@ -54,6 +55,8 @@ const nodeSchema = z.object({
   files: z.array(z.string()).default([]),
   fileCount: z.number().int().nonnegative().default(0),
   concepts: z.array(z.string()).default([]),
+  /** Set when a repository holds several separate projects. */
+  project: z.string().optional(),
 });
 
 const edgeSchema = z.object({
@@ -63,6 +66,8 @@ const edgeSchema = z.object({
   relationship: z.enum(RELATIONSHIPS),
   /** How many file-level references back this edge. */
   weight: z.number().int().positive().default(1),
+  /** The files behind a "shares-data" connection. */
+  dataFiles: z.array(z.string()).optional(),
 });
 
 export const architectureSchema = z.object({
@@ -118,4 +123,5 @@ export const RELATIONSHIP_LABELS: Record<Relationship, string> = {
   integrates: "integrates with",
   defines: "defines",
   imports: "depends on",
+  "shares-data": "passes data to",
 };

@@ -7,6 +7,7 @@ const memory: MapMemory = {
   litId: "b",
   expanded: ["a", "gone"],
   hiddenLayers: ["api"],
+  project: null,
   viewport: { x: 1, y: 2, zoom: 0.5 },
 };
 
