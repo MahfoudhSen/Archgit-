@@ -157,7 +157,7 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
           const active = focusId !== null && (edge.source === focusId || edge.target === focusId);
           const faded = focusId !== null && !active;
           const soft = edge.relationship === "imports";
-          const color = active ? "var(--primary)" : "color-mix(in oklch, var(--foreground) 30%, transparent)";
+          const color = active ? "var(--primary)" : "color-mix(in oklch, var(--foreground) 55%, transparent)";
           return {
             id: edge.id,
             source: edge.source,
@@ -180,7 +180,7 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
               stroke: color,
               strokeWidth: active ? 1.75 : Math.min(1 + edge.weight * 0.08, 1.75),
               strokeDasharray: soft && !active ? "4 4" : undefined,
-              opacity: faded ? 0.2 : active ? 1 : 0.45,
+              opacity: faded ? 0.25 : active ? 1 : 0.8,
               transition: "opacity 200ms, stroke 200ms",
             },
           };
@@ -292,8 +292,14 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
             nodeTypes={nodeTypes}
             onNodesChange={onNodesChange}
             onNodeMouseEnter={(_, node) => !node.id.startsWith("lane:") && setHoveredId(node.id)}
-            onNodeMouseLeave={() => setHoveredId(null)}
-            onPaneClick={() => setSelectedId(null)}
+            // With nothing selected, the last box pointed at stays lit until another takes over or the map is clicked.
+            onNodeMouseLeave={() => {
+              if (selectedId) setHoveredId(null);
+            }}
+            onPaneClick={() => {
+              setSelectedId(null);
+              setHoveredId(null);
+            }}
             onInit={() => setReady(true)}
             nodesDraggable={false}
             nodesConnectable={false}
@@ -361,7 +367,8 @@ function Legend() {
           the strongest of those, and all of a box&apos;s links when you point at or select it.
         </li>
         <li>
-          Point at any box to light up its connections. Click one to see its details, and click empty space to clear it.
+          Point at any box to light up its connections, which stay lit until you point at another box. Click a box to see
+          its details, and click empty space to clear everything.
           Use the arrow on a box to list its files in place.
         </li>
       </ul>
