@@ -28,7 +28,7 @@ export function ProjectCard({ project }: { project: ProjectSummary }) {
   const analyzed = Boolean(project.last_analyzed_at);
   return (
     <Link
-      href={`/projects/${project.id}`}
+      href={`/projects/${project.id}/architecture`}
       className="focus-visible:ring-ring/50 rounded-xl outline-none focus-visible:ring-[3px]"
     >
       <Card className="hover:border-primary/40 h-full gap-4 py-5 transition-colors">
