@@ -78,7 +78,7 @@ export default async function ProjectArchitecturePage({ params }: PageProps<"/pr
           </Link>
         </p>
       </div>
-      <ArchitectureMap architecture={architecture} fileUrlBase={fileUrlBase} />
+      <ArchitectureMap projectId={project.id} architecture={architecture} fileUrlBase={fileUrlBase} />
     </div>
   );
 }
