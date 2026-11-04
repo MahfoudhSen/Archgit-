@@ -12,6 +12,7 @@ import {
   MiniMap,
   type NodeChange,
   type NodeTypes,
+  Position,
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
@@ -118,18 +119,24 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
     }));
     const archNodes: ArchFlowNode[] = visible.nodes.map((node) => {
       const isExpanded = expanded.has(node.id);
+      const height = nodeHeight(node, isExpanded);
       return {
         id: node.id,
         type: "arch",
         position: layout.positions.get(node.id)!,
         width: NODE_WIDTH,
-        height: nodeHeight(node, isExpanded),
+        height,
+        // Known anchor points, so an arrow never waits on the browser measuring its box.
+        handles: [
+          { type: "target", position: Position.Top, x: NODE_WIDTH / 2 - 0.5, y: 0, width: 1, height: 1 },
+          { type: "source", position: Position.Bottom, x: NODE_WIDTH / 2 - 0.5, y: height - 1, width: 1, height: 1 },
+        ],
         selected: node.id === selectedId,
         ariaLabel: `${node.name}, ${node.type}`,
         data: {
           node,
           expanded: isExpanded,
-          height: nodeHeight(node, isExpanded),
+          height,
           dimmed: related !== null && !related.has(node.id) && node.id !== selectedId,
           related: related !== null && related.has(node.id) && node.id !== focusId,
           onToggle: toggleExpanded,
@@ -232,11 +239,6 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
             index === 0 ? 0 : "-=0.2",
           );
         });
-        tl.from(
-          scope.current?.querySelectorAll(".react-flow__edge") ?? [],
-          { autoAlpha: 0, duration: 0.4, clearProps: "opacity,visibility" },
-          "-=0.15",
-        );
       });
       return () => mm.revert();
     },
@@ -355,8 +357,8 @@ function Legend() {
           Each box is a part of your app. Bands group them into layers, from what users see down to where data lives.
         </li>
         <li>
-          Arrows point from a part to what it uses. Dashed arrows are links to shared helper code. On very large maps,
-          those appear when you point at or select a box.
+          Arrows point from a part to what it uses. Dashed arrows are links to shared helper code. Very large maps show
+          the strongest of those, and all of a box&apos;s links when you point at or select it.
         </li>
         <li>
           Point at any box to light up its connections. Click one to see its details, and click empty space to clear it.
