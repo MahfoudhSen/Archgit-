@@ -18,14 +18,11 @@ export default async function ProjectsPage({ searchParams }: PageProps<"/project
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("projects")
-    .select("id, name, description, language, framework, github_repo_url, last_analyzed_at, updated_at, conversations(count)")
+    .select("id, name, description, language, framework, github_repo_url, last_analyzed_at, updated_at")
     .order("updated_at", { ascending: false });
   if (error) throw error;
 
-  const projects: ProjectSummary[] = data.map(({ conversations, ...project }) => ({
-    ...project,
-    conversationCount: conversations?.[0]?.count ?? 0,
-  }));
+  const projects: ProjectSummary[] = data;
   const { maxProjects, label } = limitsFor(viewer.profile.plan);
 
   return (

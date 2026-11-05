@@ -9,7 +9,6 @@ const TABS = [
   { slug: "architecture", label: "Architecture" },
   { slug: "", label: "Overview" },
   { slug: "files", label: "Files" },
-  { slug: "conversations", label: "Conversations" },
   { slug: "changes", label: "Changes" },
   { slug: "learning", label: "Learning" },
   { slug: "settings", label: "Settings" },

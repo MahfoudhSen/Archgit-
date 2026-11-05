@@ -8,7 +8,7 @@ import { PageContainer, PageHeader } from "@/components/app/page-header";
 import { Greeting } from "@/components/dashboard/greeting";
 import { ConnectGitHubButton } from "@/components/project/github-connect";
 import { ProjectCard, type ProjectSummary } from "@/components/dashboard/project-card";
-import { RecentChanges, RecentConversations } from "@/components/dashboard/recent-lists";
+import { RecentChanges } from "@/components/dashboard/recent-lists";
 import { GitHubCard, LearningCard, UsageCard } from "@/components/dashboard/side-cards";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -39,17 +39,12 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
     return params[param!] === value;
   })?.[1];
 
-  const [projects, conversations, changes, learning, usage, github] = await Promise.all([
+  const [projects, changes, learning, usage, github] = await Promise.all([
     supabase
       .from("projects")
-      .select("id, name, description, language, framework, github_repo_url, last_analyzed_at, updated_at, conversations(count)")
+      .select("id, name, description, language, framework, github_repo_url, last_analyzed_at, updated_at")
       .order("updated_at", { ascending: false })
       .limit(6),
-    supabase
-      .from("conversations")
-      .select("id, title, updated_at, projects(name)")
-      .order("updated_at", { ascending: false })
-      .limit(5),
     supabase
       .from("code_changes")
       .select("id, file_path, change_type, created_at, projects(name)")
@@ -64,18 +59,11 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
     getConnectionInfo(supabase, viewer.id),
   ]);
 
-  for (const result of [projects, conversations, changes, learning]) {
+  for (const result of [projects, changes, learning]) {
     if (result.error) throw result.error;
   }
 
-  const projectList: ProjectSummary[] = (projects.data ?? []).map(({ conversations: counts, ...project }) => ({
-    ...project,
-    conversationCount: counts?.[0]?.count ?? 0,
-  }));
-  const conversationList = (conversations.data ?? []).map(({ projects: p, ...rest }) => ({
-    ...rest,
-    projectName: projectName(p),
-  }));
+  const projectList: ProjectSummary[] = projects.data ?? [];
   const changeList = (changes.data ?? []).map(({ projects: p, ...rest }) => ({ ...rest, projectName: projectName(p) }));
   const learningList = (learning.data ?? []).map(({ projects: p, ...rest }) => ({
     ...rest,
@@ -144,12 +132,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
             )}
           </div>
 
-          {conversationList.length > 0 || changeList.length > 0 ? (
-            <div className="grid gap-4 md:grid-cols-2">
-              {conversationList.length > 0 ? <RecentConversations items={conversationList} /> : null}
-              {changeList.length > 0 ? <RecentChanges items={changeList} /> : null}
-            </div>
-          ) : null}
+          {changeList.length > 0 ? <RecentChanges items={changeList} /> : null}
         </section>
 
         <Reveal as="aside" className="space-y-4" delay={0.1}>
