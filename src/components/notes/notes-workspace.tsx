@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 
 const SAVE_DELAY_MS = 700;
 
-type Props = { projectId: string; initialNotes: Note[]; repo: string | null; branch: string | null };
+type Props = { projectId: string; initialNotes: Note[]; initialNoteId?: string; repo: string | null; branch: string | null };
 type SaveState = "saved" | "saving" | "unsaved" | "failed";
 type PushState =
   | { kind: "idle" }
@@ -21,9 +21,9 @@ type PushState =
   | { kind: "changed" }
   | { kind: "failed"; message: string };
 
-export function NotesWorkspace({ projectId, initialNotes, repo, branch }: Props) {
+export function NotesWorkspace({ projectId, initialNotes, initialNoteId, repo, branch }: Props) {
   const [notes, setNotes] = useState(initialNotes);
-  const [activeId, setActiveId] = useState(initialNotes[0]?.id ?? null);
+  const [activeId, setActiveId] = useState(initialNotes.find((note) => note.id === initialNoteId)?.id ?? initialNotes[0]?.id ?? null);
   const [naming, setNaming] = useState(initialNotes.length === 0);
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState<string | null>(null);
