@@ -134,6 +134,9 @@ select tests.expect_affected($q$update public.projects set name = 'Renamed', ign
 
 select tests.expect_error($q$insert into public.projects (user_id, name, github_repo_full_name) values ('aaaaaaaa-0000-0000-0000-000000000001', 'x', 'someone/else')$q$, 'A cannot create a project pre-linked to a repo');
 
+select tests.expect_error($q$update public.projects set is_external = true where id = 'aaaaaaaa-1111-0000-0000-000000000001'$q$, 'A cannot mark a project external directly');
+select tests.expect_error($q$insert into public.projects (user_id, name, is_external) values ('aaaaaaaa-0000-0000-0000-000000000001', 'x', true)$q$, 'A cannot create a project marked external directly');
+
 -- Notes
 select tests.expect_count('select 1 from public.project_notes', 0, 'A cannot read B''s notes');
 select tests.expect_affected($q$update public.project_notes set content = 'hacked' where id = 'bbbbbbbb-4444-0000-0000-000000000002'$q$, 0, 'A cannot edit B''s note');

@@ -37,6 +37,7 @@ type ProjectRow = {
   last_analyzed_at: string | null;
   github_repo_full_name: string | null;
   ignore_patterns: string[];
+  is_external: boolean;
 } & Timestamps;
 
 type ConversationRow = {

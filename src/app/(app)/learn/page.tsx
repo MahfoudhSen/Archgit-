@@ -15,7 +15,7 @@ export default async function LearnPage() {
   await requireViewer();
   const supabase = await createClient();
   const [projects, notes] = await Promise.all([
-    supabase.from("projects").select("id, name").order("name"),
+    supabase.from("projects").select("id, name, is_external").order("name"),
     supabase
       .from("project_notes")
       .select("id, project_id, file_name, content, pushed_content, updated_at")
@@ -28,7 +28,7 @@ export default async function LearnPage() {
     ...project,
     notes: notes.data
       .filter((note) => note.project_id === project.id)
-      .map((note) => ({ id: note.id, file_name: note.file_name, updated_at: note.updated_at, notPushed: note.content !== note.pushed_content })),
+      .map((note) => ({ id: note.id, file_name: note.file_name, updated_at: note.updated_at, notPushed: !project.is_external && note.content !== note.pushed_content })),
   }));
 
   return (

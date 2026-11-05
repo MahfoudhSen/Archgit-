@@ -23,6 +23,7 @@ export default async function ProjectLearningPage({ params, searchParams }: Page
       initialNotes={data}
       initialNoteId={typeof query.note === "string" ? query.note : undefined}
       repo={project.github_repo_full_name}
+      isExternal={project.is_external}
       branch={project.default_branch}
     />
   );
