@@ -23,7 +23,7 @@ export default async function ProjectArchitecturePage({ params }: PageProps<"/pr
       <EmptyState
         icon={<Workflow />}
         title="Connect a repository first"
-        description="Vilopran builds the architecture map from your code on GitHub."
+        description="ArchGit builds the architecture map from your code on GitHub."
       >
         <Button asChild>
           <Link href={`/projects/${project.id}`}>Connect a repository</Link>

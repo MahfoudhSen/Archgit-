@@ -162,7 +162,7 @@ export function NotesWorkspace({ projectId, initialNotes, initialNoteId, repo, b
         setPush({ kind: "pushed", url: body.url });
       }
     } catch {
-      setPush({ kind: "failed", message: "Couldn't reach Vilopran. Check your connection and try again." });
+      setPush({ kind: "failed", message: "Couldn't reach ArchGit. Check your connection and try again." });
     }
   };
 
@@ -265,7 +265,7 @@ export function NotesWorkspace({ projectId, initialNotes, initialNoteId, repo, b
           {confirmDelete ? (
             <div className="bg-muted flex flex-wrap items-center gap-2 border-b px-3 py-2 text-sm">
               <span className="min-w-0 flex-1">
-                Delete {active.file_name} from Vilopran?{active.pushed_at ? " The copy on GitHub stays." : ""}
+                Delete {active.file_name} from ArchGit?{active.pushed_at ? " The copy on GitHub stays." : ""}
               </span>
               <Button size="sm" variant="destructive" onClick={() => void remove()}>
                 Delete note

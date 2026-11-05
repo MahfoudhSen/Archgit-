@@ -25,7 +25,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
       description="Sign in to continue building."
       footer={
         <>
-          New to Vilopran?&nbsp;
+          New to ArchGit?&nbsp;
           <Link href="/signup" className="text-foreground underline-offset-4 hover:underline">
             Create an account
           </Link>

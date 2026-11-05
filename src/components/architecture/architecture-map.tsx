@@ -455,7 +455,7 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
             >
               <span className="font-medium">No connections found.</span>{" "}
               <span className="text-muted-foreground">
-                These parts may still work together, but Vilopran found no imports, API calls, or saved files they share.
+                These parts may still work together, but ArchGit found no imports, API calls, or saved files they share.
               </span>
             </p>
           ) : null}

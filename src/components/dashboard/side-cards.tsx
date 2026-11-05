@@ -22,8 +22,8 @@ export function GitHubCard({
         </CardTitle>
         <CardDescription className="text-xs">
           {connection
-            ? "Vilopran reads your repositories to map them and never changes code without your review."
-            : "Connect GitHub to map an existing repository. Vilopran never changes code without your review."}
+            ? "ArchGit reads your repositories to map them and never changes code without your review."
+            : "Connect GitHub to map an existing repository. ArchGit never changes code without your review."}
         </CardDescription>
       </CardHeader>
       {connection ? null : (

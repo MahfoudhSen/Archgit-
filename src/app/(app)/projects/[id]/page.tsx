@@ -78,7 +78,7 @@ export default async function ProjectOverviewPage({ params, searchParams }: Page
           <CardHeader>
             <CardTitle>Connect a repository</CardTitle>
             <CardDescription>
-              Vilopran maps your repository into an architecture you can click through and ask questions about.
+              ArchGit maps your repository into an architecture you can click through and ask questions about.
             </CardDescription>
           </CardHeader>
           <CardContent>

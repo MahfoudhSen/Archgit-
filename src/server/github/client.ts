@@ -74,7 +74,7 @@ export class GitHubClient {
           Accept: init?.accept ?? "application/vnd.github+json",
           Authorization: `Bearer ${this.token}`,
           "X-GitHub-Api-Version": "2022-11-28",
-          "User-Agent": "Vilopran",
+          "User-Agent": "ArchGit",
           ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}),
         },
         method: init?.method,

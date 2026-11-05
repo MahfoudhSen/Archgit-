@@ -149,7 +149,7 @@ export function RepoPicker({
       ) : null}
 
       <p className="text-muted-foreground text-xs">
-        Vilopran reads the repository to map it. It skips secrets like <code>.env</code> files and keys, and never
+        ArchGit reads the repository to map it. It skips secrets like <code>.env</code> files and keys, and never
         changes your code without your review.
       </p>
       <div className="sm:w-56">

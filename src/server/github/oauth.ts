@@ -3,7 +3,7 @@ import "server-only";
 import { requireServerEnv } from "@/server/env";
 
 /**
- * GitHub OAuth app flow (spec 17). Users authorise Vilopran on github.com;
+ * GitHub OAuth app flow (spec 17). Users authorise ArchGit on github.com;
  * we never see their password.
  *
  * `repo` is needed to read private repositories and, later, to push changes
@@ -57,7 +57,7 @@ export async function revokeGrant(accessToken: string): Promise<void> {
       Accept: "application/vnd.github+json",
       Authorization: `Basic ${Buffer.from(`${clientId}:${secret}`).toString("base64")}`,
       "X-GitHub-Api-Version": "2022-11-28",
-      "User-Agent": "Vilopran",
+      "User-Agent": "ArchGit",
     },
     body: JSON.stringify({ access_token: accessToken }),
   }).catch(() => undefined);

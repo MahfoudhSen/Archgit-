@@ -31,8 +31,8 @@ export default async function NewProjectPage({ searchParams }: PageProps<"/proje
             </CardTitle>
             <CardDescription>
               {connection
-                ? `Connected as @${connection.login}. Pick a repository and branch, and Vilopran maps how it works.`
-                : "Pick a repository and branch, and Vilopran maps its architecture so you can click through how it works."}
+                ? `Connected as @${connection.login}. Pick a repository and branch, and ArchGit maps how it works.`
+                : "Pick a repository and branch, and ArchGit maps its architecture so you can click through how it works."}
             </CardDescription>
           </CardHeader>
           <CardContent>

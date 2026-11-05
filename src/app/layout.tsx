@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: { default: "Vilopran", template: "%s · Vilopran" },
+  title: { default: "ArchGit", template: "%s · ArchGit" },
   description:
     "A visual development environment that turns your codebase into an interactive map so you can see how your application actually works.",
 };

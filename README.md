@@ -1,4 +1,4 @@
-# Vilopran
+# ArchGit
 
 A visual AI development environment that helps students build software while
 understanding the architecture, code, engineering decisions, and skills behind
