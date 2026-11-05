@@ -143,6 +143,19 @@ type RepositoryFileRow = {
   language: string | null;
 };
 
+type ProjectNoteRow = {
+  id: string;
+  project_id: string;
+  user_id: string;
+  file_name: string;
+  content: string;
+  pushed_sha: string | null;
+  pushed_content: string | null;
+  pushed_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 /** Insert type: columns with database defaults become optional. */
 type Insertable<Row, Required extends keyof Row> = Pick<Row, Required> & Partial<Omit<Row, Required>>;
 
@@ -262,6 +275,7 @@ export type Database = {
           },
         ]
       >;
+      project_notes: Table<ProjectNoteRow, "project_id" | "user_id" | "file_name">;
     };
     Views: { [_ in never]: never };
     Functions: {

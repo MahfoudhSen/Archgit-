@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Activity" };
 export default function ActivityPage() {
   return (
     <PageContainer>
-      <PageHeader title="Activity" description="Conversations, changes and decisions across your projects." />
+      <PageHeader title="Activity" description="Changes and decisions across your projects." />
       <EmptyState
         icon={<Activity />}
         title="No activity yet"
