@@ -275,7 +275,19 @@ export type Database = {
           },
         ]
       >;
-      project_notes: Table<ProjectNoteRow, "project_id" | "user_id" | "file_name">;
+      project_notes: Table<
+        ProjectNoteRow,
+        "project_id" | "user_id" | "file_name",
+        [
+          {
+            foreignKeyName: "project_notes_project_id_fkey";
+            columns: ["project_id"];
+            isOneToOne: false;
+            referencedRelation: "projects";
+            referencedColumns: ["id"];
+          },
+        ]
+      >;
     };
     Views: { [_ in never]: never };
     Functions: {

@@ -9,13 +9,12 @@ import { Greeting } from "@/components/dashboard/greeting";
 import { ConnectGitHubButton } from "@/components/project/github-connect";
 import { ProjectCard, type ProjectSummary } from "@/components/dashboard/project-card";
 import { RecentChanges } from "@/components/dashboard/recent-lists";
-import { GitHubCard, LearningCard, UsageCard } from "@/components/dashboard/side-cards";
+import { GitHubCard } from "@/components/dashboard/side-cards";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/server";
 import { getConnectionInfo } from "@/server/github/connection";
 import { isGitHubConfigured } from "@/server/github/oauth";
-import { getMonthlyUsage } from "@/server/usage";
 import { requireViewer } from "@/server/session";
 
 export const metadata: Metadata = { title: "Dashboard" };
@@ -39,7 +38,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
     return params[param!] === value;
   })?.[1];
 
-  const [projects, changes, learning, usage, github] = await Promise.all([
+  const [projects, changes, github] = await Promise.all([
     supabase
       .from("projects")
       .select("id, name, description, language, framework, github_repo_url, last_analyzed_at, updated_at")
@@ -50,25 +49,15 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
       .select("id, file_path, change_type, created_at, projects(name)")
       .order("created_at", { ascending: false })
       .limit(5),
-    supabase
-      .from("learning_events")
-      .select("id, concept, created_at, projects(name)")
-      .order("created_at", { ascending: false })
-      .limit(5),
-    getMonthlyUsage(supabase, viewer.id, viewer.profile.plan),
     getConnectionInfo(supabase, viewer.id),
   ]);
 
-  for (const result of [projects, changes, learning]) {
+  for (const result of [projects, changes]) {
     if (result.error) throw result.error;
   }
 
   const projectList: ProjectSummary[] = projects.data ?? [];
   const changeList = (changes.data ?? []).map(({ projects: p, ...rest }) => ({ ...rest, projectName: projectName(p) }));
-  const learningList = (learning.data ?? []).map(({ projects: p, ...rest }) => ({
-    ...rest,
-    projectName: projectName(p),
-  }));
 
   const firstName = (viewer.profile.display_name || viewer.email?.split("@")[0] || "there").split(/\s+/)[0]!;
 
@@ -137,13 +126,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
 
         <Reveal as="aside" className="space-y-4" delay={0.1}>
           <div data-reveal>
-            <UsageCard used={usage.used} limit={usage.limit} resetsAt={usage.resetsAt} />
-          </div>
-          <div data-reveal>
             <GitHubCard connection={github} configured={isGitHubConfigured()} />
-          </div>
-          <div data-reveal>
-            <LearningCard items={learningList} />
           </div>
         </Reveal>
       </div>

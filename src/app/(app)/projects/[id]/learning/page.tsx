@@ -6,8 +6,9 @@ import { getProjectOr404 } from "@/server/projects";
 
 export const metadata: Metadata = { title: "Learning" };
 
-export default async function ProjectLearningPage({ params }: PageProps<"/projects/[id]/learning">) {
-  const project = await getProjectOr404((await params).id);
+export default async function ProjectLearningPage({ params, searchParams }: PageProps<"/projects/[id]/learning">) {
+  const [{ id }, query] = await Promise.all([params, searchParams]);
+  const project = await getProjectOr404(id);
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("project_notes")
@@ -20,6 +21,7 @@ export default async function ProjectLearningPage({ params }: PageProps<"/projec
     <NotesWorkspace
       projectId={project.id}
       initialNotes={data}
+      initialNoteId={typeof query.note === "string" ? query.note : undefined}
       repo={project.github_repo_full_name}
       branch={project.default_branch}
     />
