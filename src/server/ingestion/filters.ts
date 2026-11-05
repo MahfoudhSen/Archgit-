@@ -1,7 +1,7 @@
 import picomatch from "picomatch";
 
 /**
- * Which repository files Vilopran may look at (spec 19).
+ * Which repository files ArchGit may look at (spec 19).
  *
  * Three layers, checked in order:
  *  1. Secret files are always excluded and cannot be re-enabled.

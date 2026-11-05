@@ -46,7 +46,7 @@ export default async function SettingsPage() {
             </CardTitle>
             <CardDescription>
               {github
-                ? `Connected as @${github.login}. Disconnecting also revokes Vilopran's access on GitHub.`
+                ? `Connected as @${github.login}. Disconnecting also revokes ArchGit's access on GitHub.`
                 : "Not connected. Connect GitHub to analyze your repositories."}
             </CardDescription>
           </CardHeader>

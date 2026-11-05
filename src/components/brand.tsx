@@ -19,7 +19,7 @@ export function Brand({ href = "/", className }: { href?: string; className?: st
   return (
     <Link href={href} className={cn("flex items-center gap-2 font-semibold tracking-tight", className)}>
       <LogoMark />
-      <span>Vilopran</span>
+      <span>ArchGit</span>
     </Link>
   );
 }

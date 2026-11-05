@@ -4,7 +4,7 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Vilopran design tokens (shadcn/ui conventions). Dark is the default theme:
+ * ArchGit design tokens (shadcn/ui conventions). Dark is the default theme:
  * technical and calm, with one cool accent. The architecture map is meant to
  * carry the visual excitement, so the chrome stays quiet.
  */
