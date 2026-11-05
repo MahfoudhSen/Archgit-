@@ -23,10 +23,13 @@ export async function POST(request: NextRequest, { params }: Context) {
   // Row Level Security limits both reads to the signed-in user's own rows.
   const supabase = await createClient();
   const [{ data: project }, { data: note }] = await Promise.all([
-    supabase.from("projects").select("github_repo_full_name, default_branch").eq("id", id).maybeSingle(),
+    supabase.from("projects").select("github_repo_full_name, default_branch, is_external").eq("id", id).maybeSingle(),
     supabase.from("project_notes").select("file_name, content, pushed_sha").eq("id", noteId).eq("project_id", id).maybeSingle(),
   ]);
   if (!project || !note) return notFound;
+  if (project.is_external) {
+    return NextResponse.json({ error: "Notes on other codebases stay in ArchGit." }, { status: 400 });
+  }
   if (!project.github_repo_full_name || !project.default_branch) {
     return NextResponse.json({ error: "Connect a repository to this project first." }, { status: 400 });
   }

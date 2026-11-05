@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 
 const SAVE_DELAY_MS = 700;
 
-type Props = { projectId: string; initialNotes: Note[]; initialNoteId?: string; repo: string | null; branch: string | null };
+type Props = { projectId: string; initialNotes: Note[]; initialNoteId?: string; repo: string | null; branch: string | null; isExternal?: boolean };
 type SaveState = "saved" | "saving" | "unsaved" | "failed";
 type PushState =
   | { kind: "idle" }
@@ -21,7 +21,7 @@ type PushState =
   | { kind: "changed" }
   | { kind: "failed"; message: string };
 
-export function NotesWorkspace({ projectId, initialNotes, initialNoteId, repo, branch }: Props) {
+export function NotesWorkspace({ projectId, initialNotes, initialNoteId, repo, branch, isExternal = false }: Props) {
   const [notes, setNotes] = useState(initialNotes);
   const [activeId, setActiveId] = useState(initialNotes.find((note) => note.id === initialNoteId)?.id ?? initialNotes[0]?.id ?? null);
   const [naming, setNaming] = useState(initialNotes.length === 0);
@@ -166,6 +166,7 @@ export function NotesWorkspace({ projectId, initialNotes, initialNoteId, repo, b
     }
   };
 
+  const canPush = Boolean(repo && branch && !isExternal);
   const hasUnpushed = active ? active.content !== active.pushed_content : false;
   const saveLabel = { saved: "Saved", saving: "Saving", unsaved: "Saving soon", failed: "Not saved" }[save];
 
@@ -221,7 +222,7 @@ export function NotesWorkspace({ projectId, initialNotes, initialNoteId, repo, b
                 )}
               >
                 <span className="min-w-0 flex-1 truncate">{note.file_name}</span>
-                {note.content !== note.pushed_content ? (
+                {!isExternal && note.content !== note.pushed_content ? (
                   <span className="bg-warning size-1.5 shrink-0 rounded-full" title="Not pushed to GitHub yet" />
                 ) : null}
               </button>
@@ -237,7 +238,7 @@ export function NotesWorkspace({ projectId, initialNotes, initialNoteId, repo, b
               <p className="truncate font-mono text-sm">{notePath(active.file_name)}</p>
               <p className="text-muted-foreground text-xs" role="status" data-testid="save-state">
                 {saveLabel}
-                {hasUnpushed ? ", not pushed to GitHub yet" : ", on GitHub"}
+                {isExternal ? ", stays in ArchGit" : hasUnpushed ? ", not pushed to GitHub yet" : ", on GitHub"}
               </p>
             </div>
             <div role="tablist" aria-label="Note view" className="bg-muted flex rounded-md p-0.5 text-xs">
@@ -292,14 +293,16 @@ export function NotesWorkspace({ projectId, initialNotes, initialNoteId, repo, b
           )}
 
           <div className="flex flex-wrap items-center gap-3 border-t px-3 py-2.5">
-            {repo && branch ? (
+            {canPush ? (
               <Button size="sm" disabled={push.kind === "pushing" || !hasUnpushed} onClick={() => void pushToGitHub()}>
                 <UploadCloud />
                 {push.kind === "pushing" ? "Pushing" : "Push to GitHub"}
               </Button>
             ) : null}
             <p className="text-muted-foreground min-w-0 flex-1 text-xs" data-testid="push-state">
-              {!repo || !branch ? (
+              {isExternal ? (
+                "This is someone else's codebase, so notes stay in ArchGit. Download one to keep a copy."
+              ) : !repo || !branch ? (
                 "Connect a repository in Overview to push notes to GitHub."
               ) : push.kind === "pushed" ? (
                 <span className="text-success inline-flex items-center gap-1.5">

@@ -42,6 +42,7 @@ export default async function DashboardPage({ searchParams }: PageProps<"/dashbo
     supabase
       .from("projects")
       .select("id, name, description, language, framework, github_repo_url, last_analyzed_at, updated_at")
+      .eq("is_external", false)
       .order("updated_at", { ascending: false })
       .limit(6),
     supabase
