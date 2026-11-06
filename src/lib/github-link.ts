@@ -29,7 +29,7 @@ export function parseRepoLink(input: string): RepoLink | null {
 
   const [owner, rawRepo, kind, ...rest] = path.replace(/\/+$/, "").split("/");
   const repo = rawRepo?.replace(/\.git$/i, "");
-  if (!owner || !repo || !NAME.test(owner) || !NAME.test(repo) || repo === "." || repo === "..") return null;
-  const branch = kind === "tree" && rest.length ? rest.map(decodeURIComponent).join("/") : null;
+  if (!owner || !repo || !NAME.test(owner) || !NAME.test(repo) || /^\.+$/.test(owner) || /^\.+$/.test(repo)) return null;
+  const branch = kind === "tree" && rest.length ? rest.join("/") : null;
   return { fullName: `${owner}/${repo}`, branch };
 }

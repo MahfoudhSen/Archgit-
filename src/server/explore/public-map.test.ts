@@ -1,0 +1,105 @@
+import { describe, expect, it, vi } from "vitest";
+import { gzipSync } from "node:zlib";
+
+import { GitHubError } from "@/server/github/client";
+import { getPublicMap, type MapCache } from "./public-map";
+
+function tarEntry(path: string, text: string) {
+  const header = Buffer.alloc(512);
+  header.write(`root-abc/${path}`, 0);
+  header.write("0000644\0", 100);
+  header.write("0000000\0", 108);
+  header.write("0000000\0", 116);
+  const body = Buffer.from(text);
+  header.write(`${body.length.toString(8).padStart(11, "0")}\0`, 124);
+  header.write("00000000000\0", 136);
+  header.write("        ", 148);
+  header.write("0", 156);
+  let sum = 0;
+  for (const byte of header) sum += byte;
+  header.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148);
+  return Buffer.concat([header, body, Buffer.alloc((512 - (body.length % 512)) % 512)]);
+}
+
+const repo = { id: 1, full_name: "o/r", name: "r", private: false, html_url: "https://github.com/o/r", default_branch: "main", size: 100 };
+
+function setup(overrides: Record<string, unknown> = {}) {
+  const archive = gzipSync(Buffer.concat([tarEntry("app/page.tsx", "export default function P() {}"), Buffer.alloc(1024)]));
+  const github = {
+    getRepo: vi.fn().mockResolvedValue({ ...repo, ...overrides }),
+    getBranch: vi.fn().mockResolvedValue({ name: "main", commit: { sha: "abc" }, protected: false }),
+    getTree: vi.fn().mockResolvedValue({ sha: "abc", truncated: false, tree: [{ path: "app/page.tsx", mode: "100644", type: "blob", sha: "1", size: 30 }] }),
+    getFileText: vi.fn().mockResolvedValue(""),
+    downloadTarball: vi.fn().mockResolvedValue(new Response(archive).body),
+  };
+  const cache: MapCache = { get: vi.fn().mockResolvedValue(null), put: vi.fn().mockResolvedValue(undefined) };
+  return { github, cache };
+}
+const link = { fullName: "o/r", branch: null };
+
+describe("getPublicMap", () => {
+  it("maps a public repository and caches it by commit", async () => {
+    const { github, cache } = setup();
+    const result = await getPublicMap(link, { github: github as never, cache, allowNewAnalysis: () => true });
+    expect(result).toMatchObject({ ok: true, repo: "o/r", branch: "main" });
+    expect(cache.put).toHaveBeenCalledWith("o/r", "main", "abc", expect.anything(), expect.any(String));
+  });
+
+  it("refuses private repositories before reading anything", async () => {
+    const { github, cache } = setup({ private: true });
+    const result = await getPublicMap(link, { github: github as never, cache, allowNewAnalysis: () => true });
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("public") });
+    expect(github.getTree).not.toHaveBeenCalled();
+    expect(github.downloadTarball).not.toHaveBeenCalled();
+  });
+
+  it("refuses oversized repositories", async () => {
+    const { github, cache } = setup({ size: 60 * 1024 });
+    const result = await getPublicMap(link, { github: github as never, cache, allowNewAnalysis: () => true });
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("60 MB") });
+  });
+
+  it("serves an unchanged commit from the cache, even over the allowance", async () => {
+    const { github, cache } = setup();
+    await getPublicMap(link, { github: github as never, cache, allowNewAnalysis: () => true });
+    const architecture = vi.mocked(cache.put).mock.calls[0]![3];
+    vi.mocked(cache.get).mockResolvedValue({ commitSha: "abc", architecture, summary: "s" });
+    github.getTree.mockClear();
+    const result = await getPublicMap(link, { github: github as never, cache, allowNewAnalysis: () => false });
+    expect(result).toMatchObject({ ok: true, summary: "s" });
+    expect(github.getTree).not.toHaveBeenCalled();
+  });
+
+  it("analyzes again when the commit changed", async () => {
+    const { github, cache } = setup();
+    vi.mocked(cache.get).mockResolvedValue({ commitSha: "old", architecture: {}, summary: "s" });
+    await getPublicMap(link, { github: github as never, cache, allowNewAnalysis: () => true });
+    expect(github.getTree).toHaveBeenCalled();
+  });
+
+  it("stops new work over the allowance", async () => {
+    const { github, cache } = setup();
+    const result = await getPublicMap(link, { github: github as never, cache, allowNewAnalysis: () => false });
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("sign in") });
+    expect(github.getTree).not.toHaveBeenCalled();
+  });
+
+  it("explains GitHub's errors", async () => {
+    const { github, cache } = setup();
+    github.getRepo.mockRejectedValue(new GitHubError("x", "not_found", 404));
+    expect(await getPublicMap(link, { github: github as never, cache, allowNewAnalysis: () => true })).toMatchObject({ ok: false, error: expect.stringContaining("public") });
+    github.getRepo.mockRejectedValue(new GitHubError("x", "rate_limited", 429));
+    expect(await getPublicMap(link, { github: github as never, cache, allowNewAnalysis: () => true })).toMatchObject({ ok: false, error: expect.stringContaining("limit") });
+  });
+});
+
+describe("createRateLimiter", () => {
+  it("blocks past the limit and recovers", async () => {
+    const { createRateLimiter } = await import("./rate-limit");
+    let time = 0;
+    const allow = createRateLimiter(2, 100, () => time);
+    expect([allow("a"), allow("a"), allow("a"), allow("b")]).toEqual([true, true, false, true]);
+    time = 101;
+    expect(allow("a")).toBe(true);
+  });
+});

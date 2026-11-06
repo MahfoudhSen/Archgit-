@@ -430,7 +430,7 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
             fitViewOptions={{ padding: 0.15, minZoom: 0.45 }}
             minZoom={0.2}
             maxZoom={2}
-            proOptions={{ hideAttribution: true }}
+            attributionPosition="bottom-left"
             colorMode="dark"
           >
             <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--grid-dot)" />

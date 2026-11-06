@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/server";
 import { getConnectionInfo } from "@/server/github/connection";
 import { isGitHubConfigured } from "@/server/github/oauth";
-import { limitsFor } from "@/server/plans";
 import { requireViewer } from "@/server/session";
 
 export const metadata: Metadata = { title: "Projects" };
@@ -32,17 +31,12 @@ export default async function ProjectsPage({ searchParams }: PageProps<"/project
   const projects = all.filter((project) => !project.is_external);
   const others = all.filter((project) => project.is_external);
   const connection = await getConnectionInfo(supabase, viewer.id);
-  const { maxProjects, label } = limitsFor(viewer.profile.plan);
 
   return (
     <PageContainer>
       <PageHeader
         title="Projects"
-        description={
-          maxProjects === null
-            ? `${all.length} projects`
-            : `${all.length} of ${maxProjects} projects on the ${label} plan`
-        }
+        description={`${all.length} ${all.length === 1 ? "project" : "projects"}`}
         actions={
           <Button asChild>
             <Link href="/projects/new">

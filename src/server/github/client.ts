@@ -2,7 +2,8 @@ import "server-only";
 
 /**
  * Thin GitHub REST client used with the user's own OAuth token, so every
- * call is limited to what that user can already see on GitHub.
+ * call is limited to what that user can already see on GitHub. Guests use it
+ * with no token or a public-only one.
  */
 
 // Overridable for GitHub Enterprise Server and local testing.
@@ -59,7 +60,7 @@ function encodePath(path: string) {
 
 export class GitHubClient {
   constructor(
-    private readonly token: string,
+    private readonly token: string | null,
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
@@ -72,7 +73,7 @@ export class GitHubClient {
       response = await this.fetchImpl(`${API}${path}`, {
         headers: {
           Accept: init?.accept ?? "application/vnd.github+json",
-          Authorization: `Bearer ${this.token}`,
+          ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
           "X-GitHub-Api-Version": "2022-11-28",
           "User-Agent": "ArchGit",
           ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}),
