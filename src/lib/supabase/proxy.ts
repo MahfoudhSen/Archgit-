@@ -6,7 +6,7 @@ import type { Database } from "./database.types";
 /** Paths that require a signed-in user. */
 const PROTECTED_PREFIXES = ["/dashboard", "/projects", "/learn", "/settings"];
 /** Auth pages a signed-in user has no reason to see. */
-const AUTH_PAGES = ["/login", "/signup", "/forgot-password"];
+const AUTH_PAGES = ["/login", "/signup"];
 
 function matches(pathname: string, prefixes: string[]) {
   return prefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));

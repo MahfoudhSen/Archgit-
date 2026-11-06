@@ -1,0 +1,133 @@
+import "server-only";
+
+import type { Architecture } from "@/lib/architecture/types";
+import { parseArchitecture } from "@/lib/architecture/types";
+import type { RepoLink } from "@/lib/github-link";
+import { createAdminClient } from "@/lib/supabase/admin";
+import type { Json } from "@/lib/supabase/database.types";
+import { buildArchitecture, staticSummary } from "@/server/architecture/build";
+import { isParseable } from "@/server/architecture/imports";
+import { extractTarGz, TarLimitError } from "@/server/architecture/tar";
+import { GitHubClient, GitHubError } from "@/server/github/client";
+import { detectFrameworks, parseManifest, selectManifestPaths, stackSummary, type Dependency } from "@/server/ingestion/detect";
+import { planIngestion } from "@/server/ingestion/plan";
+import { limitsFor } from "@/server/plans";
+
+const RESOLVER_CONFIG = /(^|\/)((tsconfig|jsconfig)(\.[\w-]+)?\.json|go\.mod)$/;
+
+export type PublicMap = { repo: string; branch: string; repoUrl: string; architecture: Architecture; summary: string };
+export type PublicMapResult = ({ ok: true } & PublicMap) | { ok: false; error: string };
+
+export type MapCache = {
+  get(repo: string, branch: string): Promise<{ commitSha: string; architecture: unknown; summary: string | null } | null>;
+  put(repo: string, branch: string, commitSha: string, architecture: Architecture, summary: string): Promise<void>;
+};
+
+const NOT_FOUND = "Couldn't find that public repository or branch. Guests can only map public repositories, so sign in with GitHub for private ones.";
+
+/**
+ * Maps a public repository without an account. Private repositories are refused
+ * even if the server's token could read them, and nothing runs but the same
+ * read-only analysis signed-in users get. An unchanged commit is served from the
+ * cache, so only new work spends the visitor's allowance.
+ */
+export async function getPublicMap(
+  link: RepoLink,
+  deps: { github: Pick<GitHubClient, "getRepo" | "getBranch" | "getTree" | "getFileText" | "downloadTarball">; cache: MapCache; allowNewAnalysis: () => boolean },
+): Promise<PublicMapResult> {
+  const { github, cache } = deps;
+  const limits = limitsFor("free");
+  try {
+    const repo = await github.getRepo(link.fullName);
+    if (repo.private) return { ok: false, error: NOT_FOUND };
+    if (repo.size / 1024 > limits.maxRepoSizeMb) {
+      return { ok: false, error: `This repository is about ${Math.round(repo.size / 1024)} MB. Guests can map repositories up to ${limits.maxRepoSizeMb} MB.` };
+    }
+
+    const branchName = link.branch ?? repo.default_branch;
+    const branch = await github.getBranch(repo.full_name, branchName);
+    const sha = branch.commit.sha;
+    const cacheKey = repo.full_name.toLowerCase();
+    const result = (architecture: Architecture, summary: string): PublicMapResult => ({
+      ok: true,
+      repo: repo.full_name,
+      branch: branchName,
+      repoUrl: repo.html_url,
+      architecture,
+      summary,
+    });
+
+    const cached = await cache.get(cacheKey, branchName).catch(() => null);
+    if (cached?.commitSha === sha) {
+      const architecture = parseArchitecture(cached.architecture as Json);
+      if (architecture) return result(architecture, cached.summary ?? "");
+    }
+
+    if (!deps.allowNewAnalysis()) {
+      return { ok: false, error: "You've mapped a lot of codebases recently. Wait a while, or sign in with GitHub to keep going." };
+    }
+
+    const tree = await github.getTree(repo.full_name, sha);
+    const plan = planIngestion(tree.tree, {
+      ignorePatterns: [],
+      limits: { maxFilesAnalyzed: limits.maxFilesAnalyzed, maxFileSizeKb: limits.maxFileSizeKb },
+    });
+    if (!plan.files.length) return { ok: false, error: "This repository has no source files to map." };
+
+    const paths = plan.files.map((file) => file.path);
+    const manifests = await Promise.all(
+      selectManifestPaths(paths).map((path) =>
+        github.getFileText(repo.full_name, path, sha).then((text) => ({ path, text })).catch(() => null),
+      ),
+    );
+    const dependencies: Dependency[] = manifests.flatMap((entry) => (entry ? parseManifest(entry.path, entry.text) : []));
+    const frameworks = detectFrameworks(paths, dependencies);
+
+    const wanted = new Set(paths.filter((path) => isParseable(path) || RESOLVER_CONFIG.test(path)));
+    const contents = await extractTarGz(await github.downloadTarball(repo.full_name, sha), {
+      want: (path) => wanted.has(path),
+      maxUnpackedBytes: limits.maxRepoSizeMb * 1024 * 1024 * 4,
+      maxFileBytes: limits.maxFileSizeKb * 1024,
+    });
+
+    const architecture = buildArchitecture({ files: plan.files, contents, frameworks, commitSha: sha, snapshotId: null });
+    const summary = staticSummary(architecture, stackSummary(frameworks));
+    await cache.put(cacheKey, branchName, sha, architecture, summary).catch((error) => console.error("Public map cache write failed", error));
+    return result(architecture, summary);
+  } catch (error) {
+    if (error instanceof GitHubError) {
+      if (error.kind === "not_found" || error.kind === "unauthorized" || error.kind === "forbidden") return { ok: false, error: NOT_FOUND };
+      if (error.kind === "rate_limited") return { ok: false, error: "ArchGit has hit GitHub's limit for guests. Try again later, or sign in with GitHub." };
+      return { ok: false, error: error.message };
+    }
+    if (error instanceof TarLimitError) return { ok: false, error: error.message };
+    console.error("Public map failed", error);
+    return { ok: false, error: "Couldn't map this repository. Try again." };
+  }
+}
+
+export const databaseMapCache: MapCache = {
+  async get(repo, branch) {
+    const { data } = await createAdminClient()
+      .from("public_repo_maps")
+      .select("commit_sha, architecture, summary")
+      .eq("repo_full_name", repo)
+      .eq("branch", branch)
+      .maybeSingle();
+    return data ? { commitSha: data.commit_sha, architecture: data.architecture, summary: data.summary } : null;
+  },
+  async put(repo, branch, commitSha, architecture, summary) {
+    const { error } = await createAdminClient().from("public_repo_maps").upsert({
+      repo_full_name: repo,
+      branch,
+      commit_sha: commitSha,
+      architecture: architecture as unknown as Json,
+      summary,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) throw error;
+  },
+};
+
+/** Optional server token with public access only, for GitHub's higher rate limit. */
+export const guestGitHubClient = () => new GitHubClient(process.env.GITHUB_PUBLIC_TOKEN || null);

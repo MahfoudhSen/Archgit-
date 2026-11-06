@@ -28,6 +28,9 @@ describe("parseRepoLink", () => {
     "ftp://github.com/a/b",
     "a/b/c",
     "../..",
+    "../repo",
+    "owner/..",
+    "https://github.com/../repo",
     "a b/c",
   ])("rejects %s", (input) => {
     expect(parseRepoLink(input)).toBeNull();

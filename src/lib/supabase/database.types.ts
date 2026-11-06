@@ -276,6 +276,10 @@ export type Database = {
           },
         ]
       >;
+      public_repo_maps: Table<
+        { repo_full_name: string; branch: string; commit_sha: string; summary: string | null; architecture: Json; updated_at: string },
+        "repo_full_name" | "branch" | "commit_sha" | "architecture"
+      >;
       project_notes: Table<
         ProjectNoteRow,
         "project_id" | "user_id" | "file_name",

@@ -14,7 +14,6 @@ import type { AnalysisResult } from "@/lib/analysis";
 import { analyzeArchitecture } from "@/server/architecture/analyze";
 import { ingestRepository } from "@/server/ingestion/ingest";
 import { MAX_CUSTOM_PATTERNS, parseIgnoreRules } from "@/server/ingestion/filters";
-import { limitsFor } from "@/server/plans";
 import { requireViewer } from "@/server/session";
 
 export type FormState = {
@@ -39,22 +38,6 @@ function fieldErrors(error: z.ZodError): FormState["fieldErrors"] {
     result[key] ??= issue.message;
   }
   return result;
-}
-
-/** Server-side project cap for the user's plan (spec 32, 46). */
-async function checkProjectLimit(userId: string, plan: "free" | "pro"): Promise<string | null> {
-  const { maxProjects, label } = limitsFor(plan);
-  if (maxProjects === null) return null;
-  const supabase = await createClient();
-  const { count, error } = await supabase
-    .from("projects")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", userId);
-  if (error) return "Could not check your project count. Try again.";
-  if ((count ?? 0) >= maxProjects) {
-    return `The ${label} plan includes ${maxProjects} projects. Delete one to start another.`;
-  }
-  return null;
 }
 
 /** Loads a project through RLS, so it only resolves for its owner. */
@@ -108,9 +91,6 @@ export async function createProject(_prev: FormState, formData: FormData): Promi
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
 
   const viewer = await requireViewer();
-  const limitError = await checkProjectLimit(viewer.id, viewer.profile.plan);
-  if (limitError) return { error: limitError };
-
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("projects")
@@ -129,9 +109,6 @@ export async function createProjectFromRepository(_prev: FormState, formData: Fo
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
 
   const viewer = await requireViewer();
-  const limitError = await checkProjectLimit(viewer.id, viewer.profile.plan);
-  if (limitError) return { error: limitError };
-
   let projectId: string;
   try {
     const github = await githubClientFor(viewer.id);
@@ -182,9 +159,6 @@ export async function addExternalCodebase(_prev: FormState, formData: FormData):
       .limit(1)
       .maybeSingle();
     if (existing) redirect(`/projects/${existing.id}/architecture`);
-
-    const limitError = await checkProjectLimit(viewer.id, viewer.profile.plan);
-    if (limitError) return { error: limitError };
 
     const { data, error } = await supabase
       .from("projects")

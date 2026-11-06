@@ -1,12 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { GITHUB_LOGIN_SCOPES } from "@/lib/auth/github-scopes";
 import { safeNextPath } from "@/lib/auth/redirect";
 import { createClient } from "@/lib/supabase/server";
+import { GitHubClient } from "@/server/github/client";
+import { saveConnection } from "@/server/github/connection";
 
-/**
- * PKCE code exchange for OAuth sign-in, email confirmation and password reset
- * links (Supabase's default email templates).
- */
+/** Finishes GitHub sign-in, and keeps the token so the user's repositories work straight away. */
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl;
   const code = searchParams.get("code");
@@ -14,8 +14,28 @@ export async function GET(request: NextRequest) {
 
   if (code) {
     const supabase = await createClient();
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
-    if (!error) return NextResponse.redirect(`${origin}${next}`);
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+    if (!error && data.session) {
+      const token = data.session.provider_token;
+      if (token) {
+        try {
+          const viewer = await new GitHubClient(token).viewer();
+          await saveConnection({
+            userId: data.session.user.id,
+            githubUserId: viewer.id,
+            login: viewer.login,
+            avatarUrl: viewer.avatar_url,
+            scopes: GITHUB_LOGIN_SCOPES,
+            accessToken: token,
+          });
+        } catch (saveError) {
+          // They're still signed in, and can reconnect from Settings.
+          console.error("Saving the GitHub connection failed", saveError);
+          return NextResponse.redirect(`${origin}/settings?github=error`);
+        }
+      }
+      return NextResponse.redirect(`${origin}${next}`);
+    }
   }
 
   return NextResponse.redirect(`${origin}/login?error=link_invalid`);

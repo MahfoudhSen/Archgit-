@@ -21,7 +21,6 @@ export const metadata: Metadata = { title: "Dashboard" };
 
 const NOTICES: Record<string, string> = {
   "project=created": "Project created.",
-  "password=updated": "Your password has been updated.",
 };
 
 function projectName(relation: { name: string } | { name: string }[] | null): string | null {

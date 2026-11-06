@@ -24,7 +24,7 @@ The full product and engineering spec lives in the project files at
 - Tailwind CSS v4 + shadcn/ui components (`src/components/ui`)
 - GSAP for UI motion (`src/components/motion`); every animation is skipped
   when the OS asks for reduced motion
-- Supabase: Postgres, Auth (email/password + Google), RLS
+- Supabase: Postgres, Auth (GitHub sign-in only), RLS
 - AI behind a server-side `AIProvider` interface; Anthropic is the first
   implementation (`src/server/ai`)
 
@@ -42,19 +42,18 @@ The full product and engineering spec lives in the project files at
 3. **Configure auth** in the Supabase dashboard:
    - Authentication > URL Configuration: set Site URL to your app URL and add
      `http://localhost:3000/**` (and your production URL) to Redirect URLs.
-   - Authentication > Providers > Google: enable it with a Google OAuth client.
-   - Optional but recommended: in Authentication > Email Templates, point the
-     "Confirm signup" and "Reset password" links at
-     `{{ .SiteURL }}/auth/confirm?token_hash={{ .TokenHash }}&type=email` (use
-     `type=recovery` for the reset template). That lets links work even when
-     opened in a different browser. The default templates also work via
-     `/auth/callback`.
+   - Authentication > Providers > GitHub: enable it with the OAuth app's client
+     ID and secret from the next step. Turn off the Email provider, because
+     GitHub is the only way to sign in.
 4. **GitHub OAuth app.** On GitHub: Settings > Developer settings > OAuth Apps >
-   New OAuth App. Homepage URL: your site URL. Authorization callback URL:
-   `<site URL>/api/github/callback` (e.g. `http://localhost:3000/api/github/callback`).
+   New OAuth App. Homepage URL: your site URL. Add two redirect URIs:
+   `<Supabase URL>/auth/v1/callback` for signing in, and
+   `<site URL>/api/github/callback` for reconnecting from Settings.
    Put the client ID and a client secret in `.env.local`, plus a token
    encryption key from `openssl rand -base64 32`. Use a separate OAuth app for
    production.
+   For guests, optionally set `GITHUB_PUBLIC_TOKEN` to a token with public
+   access only. Without it, GitHub's low anonymous limit applies to the server.
 5. **Environment.** `cp .env.example .env.local` and fill in the Supabase URL,
    anon key, service role key and the GitHub values. Only `NEXT_PUBLIC_*`
    values reach the browser.
