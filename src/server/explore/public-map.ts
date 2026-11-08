@@ -5,8 +5,8 @@ import { MAP_REVISION, parseArchitecture } from "@/lib/architecture/types";
 import type { RepoLink } from "@/lib/github-link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Json } from "@/lib/supabase/database.types";
-import type { AIProvider } from "@/server/ai/provider";
-import { readmePathIn } from "@/server/architecture/ai-map";
+import { OpenAIKeyError } from "@/server/ai/openai";
+import { type MapModel, readmePathIn } from "@/server/architecture/ai-map";
 import { WORKFLOW_PATH } from "@/server/architecture/docs-map";
 import { buildArchitecture, staticSummary } from "@/server/architecture/build";
 import { detailedMap } from "@/server/architecture/detailed";
@@ -43,7 +43,9 @@ export async function getPublicMap(
     cache: MapCache;
     allowNewAnalysis: () => boolean | Promise<boolean>;
     /** When set, guests get the detailed map; otherwise the code-analysis map. */
-    ai?: AIProvider | null;
+    ai?: MapModel | null;
+    /** The visitor brought their own key and asked for detail, so AI errors are shown instead of hidden. */
+    aiRequired?: boolean;
   },
 ): Promise<PublicMapResult> {
   const { github, cache } = deps;
@@ -119,7 +121,7 @@ export async function getPublicMap(
         stack: stackSummary(frameworks),
         commitSha: sha,
         snapshotId: null,
-      });
+      }, { rethrow: deps.aiRequired });
       if (detailed) ({ architecture, summary } = detailed);
     }
     await cache.put(cacheKey, branchName, sha, architecture, summary).catch((error) => console.error("Public map cache write failed", error));
@@ -130,7 +132,11 @@ export async function getPublicMap(
       if (error.kind === "rate_limited") return { ok: false, error: "ArchGit has hit GitHub's limit for guests. Try again later, or sign in with GitHub." };
       return { ok: false, error: error.message };
     }
-    if (error instanceof TarLimitError) return { ok: false, error: error.message };
+    if (error instanceof TarLimitError || error instanceof OpenAIKeyError) return { ok: false, error: error.message };
+    if (deps.aiRequired) {
+      console.error("Detailed guest map failed", error instanceof Error ? error.message : error);
+      return { ok: false, error: "The AI's answer didn't match this repository well enough to draw. Try again." };
+    }
     console.error("Public map failed", error);
     return { ok: false, error: "Couldn't map this repository. Try again." };
   }

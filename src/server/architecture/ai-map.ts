@@ -356,8 +356,11 @@ export const isRootReadme = (path: string) => README.test(path);
 export type AiMapResult = { architecture: Architecture; summary: string; model: string; usage: TokenUsage };
 
 /** Asks the model for a detailed map and checks it. Throws when the reply can't be used. */
+/** Anything that can answer a prompt: the site's provider, or a visitor's own OpenAI key. */
+export type MapModel = Pick<AIProvider, "generate">;
+
 export async function generateAiMap(
-  provider: AIProvider,
+  provider: MapModel,
   input: AiMapInput & { commitSha: string | null; snapshotId: string | null },
   options: { signal?: AbortSignal } = {},
 ): Promise<AiMapResult> {
