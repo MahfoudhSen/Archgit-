@@ -108,7 +108,7 @@ export const ArchNode = memo(function ArchNode({ data, selected }: NodeProps<Arc
             {node.name}
           </p>
           <p className="text-muted-foreground text-xs">
-            {node.fileCount ? `${node.fileCount} file${node.fileCount === 1 ? "" : "s"}` : "External service"}
+            {node.detail ?? (node.fileCount ? `${node.fileCount} file${node.fileCount === 1 ? "" : "s"}` : "External service")}
           </p>
         </div>
         {canExpand ? (
