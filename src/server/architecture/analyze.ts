@@ -12,6 +12,7 @@ import { limitsFor } from "@/server/plans";
 import { getMonthlyUsage } from "@/server/usage";
 import { archiveByteLimit } from "@/server/ingestion/checkout-size";
 import { readmePathIn } from "./ai-map";
+import { WORKFLOW_PATH } from "./docs-map";
 import { buildArchitecture, staticSummary } from "./build";
 import { detailedMap } from "./detailed";
 import { isParseable } from "./imports";
@@ -83,7 +84,7 @@ export async function analyzeArchitecture(input: {
   const limits = limitsFor(input.plan);
   const readmePath = readmePathIn(input.files.map((f) => f.path));
   const wanted = new Set(
-    input.files.map((f) => f.path).filter((path) => isParseable(path) || RESOLVER_CONFIG.test(path) || path === readmePath),
+    input.files.map((f) => f.path).filter((path) => isParseable(path) || RESOLVER_CONFIG.test(path) || WORKFLOW_PATH.test(path) || path === readmePath),
   );
 
   let contents: Map<string, string>;

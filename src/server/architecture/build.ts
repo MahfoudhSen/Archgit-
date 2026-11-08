@@ -3,6 +3,7 @@ import {
   type ArchitectureEdge,
   type ArchitectureNode,
   LAYERS,
+  MAP_REVISION,
   type NodeType,
   type Relationship,
 } from "@/lib/architecture/types";
@@ -10,6 +11,8 @@ import type { DetectedFramework } from "@/server/ingestion/detect";
 import { type Classification, classifyFile, humanize } from "./classify";
 import { databaseForOrm, type ExternalService, externalForPackage } from "./externals";
 import { extractDataFlows, linkDataFlows, type DataFlows } from "./data-flows";
+import { endpoints, exportedNames, importedNames, leadingComment } from "./code-facts";
+import { buildDocsMap } from "./docs-map";
 import { extractImports } from "./imports";
 import { commonRoot, detectProjects, projectOf, type RepoProject } from "./projects";
 import { createResolver } from "./resolve";
@@ -31,7 +34,11 @@ export type BuildInput = {
   now?: Date;
 };
 
-const MAX_PER_TYPE: Partial<Record<NodeType, number>> = { page: 8, api: 8, service: 8, component: 6, utility: 4 };
+const MAX_PER_TYPE: Partial<Record<NodeType, number>> = { page: 12, api: 12, service: 12, component: 8, utility: 6, model: 6 };
+const MAX_HIGHLIGHTS = 8;
+/** Files that usually describe their whole folder. */
+const MAIN_FILE = /(^|\/)(page|layout|route|index|main|app|server|mod|__init__|service|client)\.\w+$/;
+const MAX_SYMBOLS = 8;
 const MAX_FILES_PER_NODE = 400;
 
 type Group = Classification & { files: string[]; entries: number; routes: Set<string> };
@@ -144,7 +151,7 @@ function describe(group: Group, frameworks: Set<string>): { description: string;
     case "worker":
       return { description: "Work that runs in the background instead of during a request.", concepts: ["Background jobs", "Queues"] };
     case "utility":
-      return { description: `Shared ${r} code used across the app.`, concepts: ["Code reuse", "Modules"] };
+      return { description: `Shared ${r.replace(/^shared\s+/, "")} code used across the app.`, concepts: ["Code reuse", "Modules"] };
     case "model":
       if (group.key === "data:schema") {
         return { description: "Tables, columns and migrations that define how data is stored.", concepts: ["Database schema", "Migrations", "SQL"] };
@@ -215,6 +222,7 @@ function buildOneProject(input: BuildInput, root: string): Architecture {
   // 1. Classify files into component groups.
   const groups = new Map<string, Group>();
   const fileGroup = new Map<string, string>();
+  const fileRoute = new Map<string, string>();
   for (const path of paths) {
     const classification =
       standaloneClassification(path, input.contents.get(path), dataScripts.has(path)) ?? classifyFile(relative(path), { frameworks });
@@ -226,7 +234,10 @@ function buildOneProject(input: BuildInput, root: string): Architecture {
     }
     group.files.push(path);
     if (classification.entry) group.entries += 1;
-    if (classification.route) group.routes.add(classification.route);
+    if (classification.route) {
+      group.routes.add(classification.route);
+      fileRoute.set(path, classification.route);
+    }
     fileGroup.set(path, classification.key);
   }
   capGroups(groups, fileGroup);
@@ -264,13 +275,14 @@ function buildOneProject(input: BuildInput, root: string): Architecture {
     }
   }
 
-  const edgeWeights = new Map<string, { source: string; target: string; weight: number }>();
-  const addEdge = (source: string, target: string) => {
+  const edgeWeights = new Map<string, { source: string; target: string; weight: number; symbols: Map<string, number> }>();
+  const addEdge = (source: string, target: string, symbols: string[] = []) => {
     if (source === target) return;
     const id = `${source}->${target}`;
-    const edge = edgeWeights.get(id);
+    let edge = edgeWeights.get(id);
     if (edge) edge.weight += 1;
-    else edgeWeights.set(id, { source, target, weight: 1 });
+    else edgeWeights.set(id, (edge = { source, target, weight: 1, symbols: new Map() }));
+    for (const symbol of symbols) edge.symbols.set(symbol, (edge.symbols.get(symbol) ?? 0) + 1);
   };
   const externals = new Map<string, ExternalService>();
   const packagesUsed = new Set<string>();
@@ -284,13 +296,14 @@ function buildOneProject(input: BuildInput, root: string): Architecture {
     if (!source || text === undefined) continue;
     filesParsed += 1;
     const { specifiers, apiCalls } = extractImports(path, text);
+    const names = importedNames(path, text);
     for (const specifier of specifiers) {
       const resolution = resolve(path, specifier);
       if (resolution.kind === "internal") {
         importsResolved += 1;
         for (const target of resolution.paths) {
           const targetGroup = fileGroup.get(target);
-          if (targetGroup) addEdge(source, targetGroup);
+          if (targetGroup) addEdge(source, targetGroup, names.get(specifier));
         }
       } else if (resolution.kind === "external") {
         packagesUsed.add(resolution.name);
@@ -305,7 +318,7 @@ function buildOneProject(input: BuildInput, root: string): Architecture {
     for (const call of apiCalls) {
       const first = call.split("/").filter(Boolean)[1]?.toLowerCase();
       const target = first ? apiByRoute.get(first) : undefined;
-      if (target) addEdge(source, target);
+      if (target) addEdge(source, target, [call]);
     }
   }
 
@@ -336,7 +349,7 @@ function buildOneProject(input: BuildInput, root: string): Architecture {
   // The schema defines the database it is applied to.
   if (nodes.has("data:schema")) {
     const database = [...externals.values()].find((s) => s.type === "database" && s.id !== "ext-redis");
-    if (database) edgeWeights.set(`data:schema->${database.id}`, { source: "data:schema", target: database.id, weight: 1 });
+    if (database) edgeWeights.set(`data:schema->${database.id}`, { source: "data:schema", target: database.id, weight: 1, symbols: new Map() });
   }
 
   const dataEdges = new Map<string, { source: string; target: string; files: Set<string> }>();
@@ -356,7 +369,8 @@ function buildOneProject(input: BuildInput, root: string): Architecture {
       const target = nodes.get(e.target)!;
       const relationship =
         e.source === "data:schema" ? "defines" : externals.has(e.target) ? externals.get(e.target)!.relationship : relationshipFor(nodes.get(e.source)!.type, target);
-      return { id, source: e.source, target: e.target, relationship, weight: e.weight };
+      const symbols = [...e.symbols].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name).slice(0, MAX_SYMBOLS);
+      return { id, source: e.source, target: e.target, relationship, weight: e.weight, ...(symbols.length ? { symbols } : {}) };
     })
     .concat(
       [...dataEdges.entries()].map(([id, e]) => ({
@@ -370,6 +384,36 @@ function buildOneProject(input: BuildInput, root: string): Architecture {
     )
     .sort((a, b) => a.id.localeCompare(b.id));
 
+  // 3. What the code itself says about each part: its opening comment, the
+  // endpoints it serves, and the functions other parts take from it.
+  const usedNames = new Map<string, Map<string, number>>();
+  for (const e of edgeWeights.values()) {
+    const counts = usedNames.get(e.target) ?? new Map<string, number>();
+    for (const [name, count] of e.symbols) if (!name.startsWith("/")) counts.set(name, (counts.get(name) ?? 0) + count);
+    usedNames.set(e.target, counts);
+  }
+  for (const group of groups.values()) {
+    const node = nodes.get(group.key);
+    if (!node) continue;
+    const readable = group.files
+      .filter((path) => input.contents.has(path))
+      .sort((a, b) => Number(!MAIN_FILE.test(b)) - Number(!MAIN_FILE.test(a)) || a.split("/").length - b.split("/").length || a.length - b.length);
+    // A comment above one helper describes that helper, so it only speaks for a one-file part.
+    let doc: string | null = null;
+    // In a bigger part, only a main file's comment speaks for the whole part.
+    const describers = group.files.length <= 2 ? readable : readable.filter((path) => MAIN_FILE.test(path));
+    for (const path of describers.slice(0, 12)) {
+      doc = leadingComment(path, input.contents.get(path)!, { nearExport: group.files.length === 1 });
+      if (doc) break;
+    }
+    const served = readable.flatMap((path) => endpoints(path, input.contents.get(path)!, fileRoute.get(path)));
+    const used = [...(usedNames.get(group.key) ?? [])].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([name]) => name);
+    const exported = readable.slice(0, 30).flatMap((path) => exportedNames(path, input.contents.get(path)!));
+    const highlights = [...new Set([...served, ...used, ...exported])].slice(0, MAX_HIGHLIGHTS);
+    if (highlights.length) node.highlights = highlights;
+    if (doc) node.description = (node.description ? `${doc} ${node.description}` : doc).slice(0, 600);
+  }
+
   const sortedNodes = [...nodes.values()].sort(
     (a, b) => TYPE_ORDER.indexOf(a.type) - TYPE_ORDER.indexOf(b.type) || b.fileCount - a.fileCount || a.name.localeCompare(b.name),
   );
@@ -377,6 +421,7 @@ function buildOneProject(input: BuildInput, root: string): Architecture {
 
   return {
     version: 1,
+    revision: MAP_REVISION,
     generatedAt: (input.now ?? new Date()).toISOString(),
     commitSha: input.commitSha,
     snapshotId: input.snapshotId,
@@ -385,6 +430,23 @@ function buildOneProject(input: BuildInput, root: string): Architecture {
     edges,
     layers: LAYERS.filter((layer) => usedLayers.has(layer.id)).map(({ id, name }) => ({ id, name })),
     stats: { filesMapped: fileGroup.size, filesParsed, importsResolved },
+  };
+}
+
+/** Repositories that are mostly writing get a map of their README, data and automation. */
+function withDocs(map: Architecture, input: BuildInput): Architecture {
+  if (map.nodes.filter((n) => n.fileCount > 0).length >= 2) return map;
+  const docs = buildDocsMap({ paths: [...new Set([...input.files.map((f) => f.path), ...input.contents.keys()])], contents: input.contents });
+  if (!docs.nodes.length) return map;
+  const ids = new Set(map.nodes.map((n) => n.id));
+  const nodes = [...docs.nodes.filter((n) => !ids.has(n.id)), ...map.nodes];
+  const usedLayers = new Set(nodes.map((n) => n.layer));
+  return {
+    ...map,
+    nodes,
+    edges: [...docs.edges, ...map.edges],
+    layers: LAYERS.filter((layer) => usedLayers.has(layer.id)).map(({ id, name }) => ({ id, name })),
+    stats: { ...map.stats, filesMapped: map.stats.filesMapped + docs.nodes.reduce((sum, n) => sum + (n.id.startsWith("docs:section") ? 0 : n.fileCount), 0) },
   };
 }
 
@@ -427,7 +489,7 @@ function mergeConnectedProjects(input: BuildInput, projects: RepoProject[]): Rep
 export function buildArchitecture(input: BuildInput): Architecture {
   const detected = detectProjects(input.files.map((f) => f.path));
   const projects = detected.length > 1 ? mergeConnectedProjects(input, detected) : detected;
-  if (projects.length <= 1) return buildOneProject(input, projects[0]?.root ?? "");
+  if (projects.length <= 1) return withDocs(buildOneProject(input, projects[0]?.root ?? ""), input);
 
   const now = input.now ?? new Date();
   const seen = new Map<string, number>();
@@ -451,6 +513,7 @@ export function buildArchitecture(input: BuildInput): Architecture {
   const usedLayers = new Set(parts.flatMap(({ map }) => map.nodes.map((node) => node.layer)));
   return {
     version: 1,
+    revision: MAP_REVISION,
     generatedAt: now.toISOString(),
     commitSha: input.commitSha,
     snapshotId: input.snapshotId,

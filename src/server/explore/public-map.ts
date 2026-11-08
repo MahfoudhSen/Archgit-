@@ -1,12 +1,13 @@
 import "server-only";
 
 import type { Architecture } from "@/lib/architecture/types";
-import { parseArchitecture } from "@/lib/architecture/types";
+import { MAP_REVISION, parseArchitecture } from "@/lib/architecture/types";
 import type { RepoLink } from "@/lib/github-link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Json } from "@/lib/supabase/database.types";
 import type { AIProvider } from "@/server/ai/provider";
 import { readmePathIn } from "@/server/architecture/ai-map";
+import { WORKFLOW_PATH } from "@/server/architecture/docs-map";
 import { buildArchitecture, staticSummary } from "@/server/architecture/build";
 import { detailedMap } from "@/server/architecture/detailed";
 import { isParseable } from "@/server/architecture/imports";
@@ -67,7 +68,8 @@ export async function getPublicMap(
     if (cached?.commitSha === sha) {
       const architecture = parseArchitecture(cached.architecture as Json);
       // A code-analysis map saved before AI was switched on is made again in detail.
-      if (architecture && (!deps.ai || architecture.source === "ai")) return result(architecture, cached.summary ?? "");
+      const current = (architecture?.revision ?? 1) >= MAP_REVISION;
+      if (architecture && current && (!deps.ai || architecture.source === "ai")) return result(architecture, cached.summary ?? "");
     }
 
     if (!(await deps.allowNewAnalysis())) {
@@ -96,7 +98,10 @@ export async function getPublicMap(
 
     // Taken from the whole tree: curated lists often have a README too large to analyze as code.
     const readmePath = readmePathIn(tree.tree.filter((entry) => entry.type === "blob").map((entry) => entry.path));
-    const wanted = new Set(paths.filter((path) => isParseable(path) || RESOLVER_CONFIG.test(path) || path === readmePath));
+    const wanted = new Set([
+      ...paths.filter((path) => isParseable(path) || RESOLVER_CONFIG.test(path) || WORKFLOW_PATH.test(path)),
+      ...(readmePath ? [readmePath] : []),
+    ]);
     const contents = await extractTarGz(await github.downloadTarball(repo.full_name, sha), {
       want: (path) => wanted.has(path),
       maxUnpackedBytes: archiveByteLimit(limits.maxRepoSizeMb),
