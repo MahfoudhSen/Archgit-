@@ -153,3 +153,11 @@
     transition: none;
   }
 }
+
+/* Code editor: the code behind a hovered graph block or tree row. */
+.vp-editor-range {
+  background: color-mix(in oklch, var(--primary) 18%, transparent);
+}
+.vp-editor-line {
+  border-left: 3px solid var(--primary);
+}
