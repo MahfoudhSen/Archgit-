@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -13,9 +14,13 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: { default: "ArchGit", template: "%s · ArchGit" },
-  description:
-    "A visual development environment that turns your codebase into an interactive map so you can see how your application actually works.",
+  metadataBase: new URL(SITE_URL),
+  applicationName: SITE_NAME,
+  title: { default: "ArchGit: see how any codebase works", template: "%s · ArchGit" },
+  description: SITE_DESCRIPTION,
+  keywords: ["ArchGit", "architecture map", "code visualization", "GitHub", "codebase map", "software architecture"],
+  openGraph: { type: "website", siteName: SITE_NAME, url: "/", title: "ArchGit: see how any codebase works", description: SITE_DESCRIPTION },
+  twitter: { card: "summary_large_image", title: "ArchGit: see how any codebase works", description: SITE_DESCRIPTION },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

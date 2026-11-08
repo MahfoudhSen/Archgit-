@@ -1,13 +1,35 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import { Brand } from "@/components/brand";
 import { ArchitecturePreview } from "@/components/marketing/architecture-preview";
 import { Reveal } from "@/components/motion/reveal";
 import { Button } from "@/components/ui/button";
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
+
+export const metadata: Metadata = { alternates: { canonical: "/" } };
+
+// Tells Google the site's name, so results show "ArchGit" instead of the address.
+const structuredData = {
+  "@context": "https://schema.org",
+  "@graph": [
+    { "@type": "WebSite", name: SITE_NAME, alternateName: "archgit.com", url: SITE_URL },
+    {
+      "@type": "SoftwareApplication",
+      name: SITE_NAME,
+      url: SITE_URL,
+      applicationCategory: "DeveloperApplication",
+      operatingSystem: "Web",
+      description: SITE_DESCRIPTION,
+      offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+    },
+  ],
+};
 
 export default function LandingPage() {
   return (
     <div className="bg-blueprint flex min-h-svh flex-col">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }} />
       <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-5 sm:px-8">
         <Brand />
         <nav className="flex items-center gap-2">
