@@ -276,6 +276,7 @@ export type Database = {
           },
         ]
       >;
+      guest_map_requests: Table<{ id: number; visitor: string; created_at: string }, "visitor">;
       public_repo_maps: Table<
         { repo_full_name: string; branch: string; commit_sha: string; summary: string | null; architecture: Json; updated_at: string },
         "repo_full_name" | "branch" | "commit_sha" | "architecture"

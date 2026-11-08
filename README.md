@@ -138,3 +138,32 @@ supabase/
 
 GitHub > Vercel for the Next.js app, Supabase for Postgres and Auth. Set the
 same environment variables in Vercel. Nothing else is needed for V1.
+
+## Deploying to production
+
+ArchGit runs on Vercel with Supabase. On startup in production, the server logs
+any missing or wrong setting from the list below, so check the logs after the
+first deploy.
+
+1. **Database.** Run every file in `supabase/migrations/` in order in the
+   Supabase SQL Editor (or `npx supabase db push`). Each one runs once.
+2. **GitHub OAuth app.** Rename it to ArchGit and set the homepage to
+   `https://archgit.com`. Keep these redirect URIs:
+   - `https://<project-ref>.supabase.co/auth/v1/callback` (sign-in)
+   - `https://archgit.com/api/github/callback` (reconnecting from Settings)
+   - `http://localhost:3000/api/github/callback` (local development)
+3. **Supabase Auth.** Authentication > URL Configuration: Site URL
+   `https://archgit.com`, and Redirect URLs `https://archgit.com/**` plus
+   `http://localhost:3000/**`. Keep the GitHub provider on with the same client
+   ID and secret, and turn the Email provider off.
+4. **Vercel.** Import the repository, then add these environment variables for
+   Production: `NEXT_PUBLIC_SITE_URL=https://archgit.com` (no trailing slash),
+   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+   `SUPABASE_SERVICE_ROLE_KEY`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`,
+   `GITHUB_TOKEN_ENCRYPTION_KEY` (the same value as before, or saved GitHub
+   connections stop working), and optionally `GITHUB_PUBLIC_TOKEN`.
+5. **Domain.** In Vercel, add `archgit.com` and `www.archgit.com` under
+   Settings > Domains, then add the DNS records Vercel shows at your registrar.
+
+Analysis pages run for up to 5 minutes, which fits Vercel's Hobby and Pro
+limits. Hobby is for non-commercial use only, so switch to Pro before charging.
