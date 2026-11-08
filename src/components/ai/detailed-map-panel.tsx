@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Eye, EyeOff, ExternalLink, KeyRound, Loader2, Sparkles, X } from "lucide-react";
 
 import { analyzeProject } from "@/app/(app)/projects/actions";
+import { formatUsd, TYPICAL_MAP_COST_USD } from "@/lib/ai-pricing";
 import { detailGuestMap } from "@/app/explore/actions";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -178,7 +179,11 @@ export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDet
             Forget saved key
           </Button>
         ) : null}
-        {pending ? <span className="text-muted-foreground text-sm">This can take up to 2 minutes.</span> : null}
+        {pending ? (
+          <span className="text-muted-foreground text-sm">
+            This can take up to 2 minutes. A map usually costs about {formatUsd(TYPICAL_MAP_COST_USD)}; you&apos;ll see the exact cost when it&apos;s done.
+          </span>
+        ) : null}
       </div>
     </form>
   );

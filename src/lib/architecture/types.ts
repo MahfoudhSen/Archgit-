@@ -90,6 +90,16 @@ export const MAP_REVISION = 2;
 export const architectureSchema = z.object({
   version: z.literal(1),
   revision: z.number().int().optional(),
+  /** For AI maps: which model made it, how many tokens it used and the approximate cost. */
+  generation: z
+    .object({
+      model: z.string().max(80),
+      inputTokens: z.number().int().nonnegative(),
+      outputTokens: z.number().int().nonnegative(),
+      costUsd: z.number().nonnegative().nullable(),
+      paidBy: z.enum(["visitor", "site"]),
+    })
+    .optional(),
   generatedAt: z.string(),
   commitSha: z.string().nullable(),
   snapshotId: z.string().nullable(),
