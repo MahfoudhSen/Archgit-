@@ -53,10 +53,18 @@ describe("getPublicMap", () => {
     expect(github.downloadTarball).not.toHaveBeenCalled();
   });
 
-  it("refuses oversized repositories", async () => {
-    const { github, cache } = setup({ size: 60 * 1024 });
+  it("refuses repositories whose current files are too large, before downloading", async () => {
+    const { github, cache } = setup();
+    github.getTree.mockResolvedValue({ sha: "abc", truncated: false, tree: [{ path: "data/huge.csv", mode: "100644", type: "blob", sha: "2", size: 400 * 1024 * 1024 }] });
     const result = await getPublicMap(link, { github: github as never, cache, allowNewAnalysis: () => true });
-    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("60 MB") });
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("about 400 MB") });
+    expect(github.downloadTarball).not.toHaveBeenCalled();
+  });
+
+  it("maps repositories with a large git history but small current files", async () => {
+    const { github, cache } = setup({ size: 428 * 1024 });
+    const result = await getPublicMap(link, { github: github as never, cache, allowNewAnalysis: () => true });
+    expect(result).toMatchObject({ ok: true });
   });
 
   it("serves an unchanged commit from the cache, even over the allowance", async () => {
