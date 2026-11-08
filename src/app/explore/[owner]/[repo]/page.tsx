@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { getAIProvider, isAIConfigured } from "@/server/ai";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { ExternalLink, TriangleAlert } from "lucide-react";
@@ -29,7 +30,12 @@ export default async function ExploreRepoPage({ params, searchParams }: Props) {
   const map = parsed
     ? await getPublicMap(
         { fullName: parsed.fullName, branch: typeof query.branch === "string" ? query.branch : null },
-        { github: guestGitHubClient(), cache: databaseMapCache, allowNewAnalysis: () => allowGuestAnalysis(visitor) },
+        {
+          github: guestGitHubClient(),
+          cache: databaseMapCache,
+          allowNewAnalysis: () => allowGuestAnalysis(visitor),
+          ai: isAIConfigured() ? getAIProvider() : null,
+        },
       )
     : ({ ok: false, error: "That isn't a GitHub repository link." } as const);
 

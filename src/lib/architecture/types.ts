@@ -57,6 +57,8 @@ const nodeSchema = z.object({
   concepts: z.array(z.string()).default([]),
   /** Set when a repository holds several separate projects. */
   project: z.string().optional(),
+  /** The subsystem this part belongs to, on detailed (AI) maps. */
+  group: z.string().max(60).optional(),
 });
 
 const edgeSchema = z.object({
@@ -68,6 +70,12 @@ const edgeSchema = z.object({
   weight: z.number().int().positive().default(1),
   /** The files behind a "shares-data" connection. */
   dataFiles: z.array(z.string()).optional(),
+  /** A short verb for this specific connection, on detailed (AI) maps. */
+  label: z.string().max(40).optional(),
+  /** The file where this connection can be seen in the code. */
+  evidence: z.string().optional(),
+  /** True when the connection was implied but not seen in the code that was read. */
+  inferred: z.boolean().optional(),
 });
 
 export const architectureSchema = z.object({
@@ -75,8 +83,12 @@ export const architectureSchema = z.object({
   generatedAt: z.string(),
   commitSha: z.string().nullable(),
   snapshotId: z.string().nullable(),
-  /** "static" when built from code analysis only, "static+ai" when AI wrote the descriptions. */
-  source: z.enum(["static", "static+ai"]),
+  /**
+   * "static": code analysis only. "static+ai": AI wrote the descriptions.
+   * "ai": a detailed map AI planned from the file tree, README and code, with
+   * every path and connection checked against the repository.
+   */
+  source: z.enum(["static", "static+ai", "ai"]),
   nodes: z.array(nodeSchema),
   edges: z.array(edgeSchema),
   layers: z.array(z.object({ id: z.string(), name: z.string() })),

@@ -85,6 +85,35 @@ describe("getPublicMap", () => {
     expect(github.getTree).toHaveBeenCalled();
   });
 
+  it("gives guests a detailed map when AI is on, and upgrades older cached maps", async () => {
+    const { github, cache } = setup();
+    github.getTree.mockResolvedValue({
+      sha: "abc",
+      truncated: false,
+      tree: [
+        { path: "README.md", mode: "100644", type: "blob", sha: "r", size: 10 },
+        { path: "app/page.tsx", mode: "100644", type: "blob", sha: "1", size: 30 },
+        { path: "lib/db.ts", mode: "100644", type: "blob", sha: "2", size: 30 },
+      ],
+    });
+    const plan = {
+      summary: "Detailed.",
+      groups: [],
+      nodes: [
+        { id: "p", label: "Home Page", type: "page", layer: "frontend", group: "", path: "app/page.tsx", description: "d" },
+        { id: "d", label: "Database Client", type: "database", layer: "data", group: "", path: "lib", description: "d" },
+      ],
+      edges: [{ source: "p", target: "d", relationship: "queries", label: "reads", evidencePath: "app/page.tsx", inferred: false }],
+    };
+    const ai = { generate: vi.fn().mockResolvedValue({ text: JSON.stringify(plan), model: "m", usage: { inputTokens: 1, outputTokens: 1 }, finishReason: "complete" }) };
+    const staticMap = { version: 1, generatedAt: "x", commitSha: "abc", snapshotId: null, source: "static", nodes: [{ id: "a", name: "A", type: "page", layer: "frontend", files: [], fileCount: 1, concepts: [] }], edges: [], layers: [] };
+    vi.mocked(cache.get).mockResolvedValue({ commitSha: "abc", architecture: staticMap, summary: "old" });
+    const result = await getPublicMap(link, { github: github as never, cache, allowNewAnalysis: () => true, ai: ai as never });
+    expect(result).toMatchObject({ ok: true, summary: "Detailed." });
+    expect(result.ok && result.architecture.source).toBe("ai");
+    expect(ai.generate.mock.calls[0]![0].messages[0].content).toContain("<readme");
+  });
+
   it("stops new work over the allowance", async () => {
     const { github, cache } = setup();
     const result = await getPublicMap(link, { github: github as never, cache, allowNewAnalysis: () => false });
