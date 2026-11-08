@@ -2,6 +2,7 @@ import "server-only";
 
 import { requireServerEnv, serverEnv } from "@/server/env";
 import { AnthropicProvider } from "./anthropic";
+import { OpenAIMapModel } from "./openai";
 import type { AIProvider } from "./provider";
 
 export type { AIProvider } from "./provider";
@@ -22,4 +23,16 @@ export function getAIProvider(): AIProvider {
 /** True when a provider key is set; features that need AI degrade gracefully without it. */
 export function isAIConfigured(): boolean {
   return Boolean(serverEnv().AI_PROVIDER_KEY);
+}
+
+/**
+ * The model the site pays for to make detailed maps: the owner's OpenAI key
+ * if set, else the Anthropic provider, else none (maps come from code
+ * analysis, and visitors can still bring their own key).
+ */
+export function siteMapModel(): Pick<AIProvider, "generate"> | null {
+  const env = serverEnv();
+  if (env.OPENAI_API_KEY) return new OpenAIMapModel({ apiKey: env.OPENAI_API_KEY, model: env.OPENAI_MODEL });
+  if (env.AI_PROVIDER_KEY) return getAIProvider();
+  return null;
 }
