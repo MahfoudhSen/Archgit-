@@ -15,6 +15,7 @@ import {
   stackSummary,
   summarizeLanguages,
 } from "./detect";
+import { checkoutBytes, megabytes } from "./checkout-size";
 import { type PlannedFile, planIngestion } from "./plan";
 
 export type IngestionResult =
@@ -72,15 +73,14 @@ export async function ingestRepository(input: {
     const github = await githubClientFor(userId);
     const repo = await github.getRepo(project.github_repo_full_name);
 
-    const sizeMb = repo.size / 1024;
-    if (sizeMb > limits.maxRepoSizeMb) {
-      return fail(
-        `This repository is about ${Math.round(sizeMb)} MB. The ${limits.label} plan analyzes repositories up to ${limits.maxRepoSizeMb} MB.`,
-      );
-    }
-
     const branch = await github.getBranch(repo.full_name, branchName);
     const tree = await github.getTree(repo.full_name, branch.commit.sha);
+    const bytes = checkoutBytes(tree.tree);
+    if (bytes > limits.maxRepoSizeMb * 1024 * 1024) {
+      return fail(
+        `The files in this repository add up to about ${megabytes(bytes)} MB. ArchGit can map up to ${limits.maxRepoSizeMb} MB. Add ignore rules in Settings for large folders, such as data or images.`,
+      );
+    }
     const plan = planIngestion(tree.tree, {
       ignorePatterns: project.ignore_patterns,
       limits: { maxFilesAnalyzed: limits.maxFilesAnalyzed, maxFileSizeKb: limits.maxFileSizeKb },

@@ -74,7 +74,7 @@ const files: Record<string, string> = {
   "node_modules/next/index.js": "",
 };
 
-function fakeGitHub(options: { sizeKb?: number } = {}) {
+function fakeGitHub(options: { sizeKb?: number; extraBytes?: number } = {}) {
   const fetchImpl = vi.fn(async (input: string | URL | Request) => {
     const url = new URL(String(input));
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
@@ -86,7 +86,10 @@ function fakeGitHub(options: { sizeKb?: number } = {}) {
       return json({
         sha: "abc123",
         truncated: false,
-        tree: Object.entries(files).map(([path, text]) => ({ path, mode: "100644", type: "blob", sha: `sha-${path}`, size: text.length })),
+        tree: [
+          ...Object.entries(files).map(([path, text]) => ({ path, mode: "100644", type: "blob", sha: `sha-${path}`, size: text.length })),
+          ...(options.extraBytes ? [{ path: "data/huge.csv", mode: "100644", type: "blob", sha: "sha-huge", size: options.extraBytes }] : []),
+        ],
       });
     }
     const content = url.pathname.match(/^\/repos\/student\/shop\/contents\/(.+)$/);
@@ -132,12 +135,18 @@ describe("ingestRepository", () => {
   });
 
   it("refuses repositories over the plan's size limit", async () => {
-    github = fakeGitHub({ sizeKb: 200 * 1024 });
+    github = fakeGitHub({ extraBytes: 400 * 1024 * 1024 });
     const result = await ingestRepository({ userId: "u1", plan: "free", project });
     expect(result.ok).toBe(false);
-    expect(!result.ok && result.error).toMatch(/up to 50 MB/);
+    expect(!result.ok && result.error).toMatch(/about 400 MB.*up to 300 MB/);
     expect(db.repository_snapshots![0]).toMatchObject({ status: "failed" });
     expect(db.repository_files ?? []).toHaveLength(0);
+  });
+
+  it("measures the current files, not the git history", async () => {
+    github = fakeGitHub({ sizeKb: 428 * 1024 });
+    const result = await ingestRepository({ userId: "u1", plan: "free", project });
+    expect(result.ok).toBe(true);
   });
 
   it("reports GitHub errors in plain language", async () => {

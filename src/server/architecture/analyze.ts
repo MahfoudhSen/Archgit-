@@ -11,6 +11,7 @@ import type { DetectedFramework } from "@/server/ingestion/detect";
 import type { PlannedFile } from "@/server/ingestion/plan";
 import { limitsFor } from "@/server/plans";
 import { getMonthlyUsage } from "@/server/usage";
+import { archiveByteLimit } from "@/server/ingestion/checkout-size";
 import { buildArchitecture, staticSummary } from "./build";
 import { isParseable } from "./imports";
 import { redactSecrets } from "./redact";
@@ -88,7 +89,7 @@ export async function analyzeArchitecture(input: {
     const archive = await github.downloadTarball(input.repoFullName, input.commitSha);
     contents = await extractTarGz(archive, {
       want: (path) => wanted.has(path),
-      maxUnpackedBytes: limits.maxRepoSizeMb * 1024 * 1024 * 4,
+      maxUnpackedBytes: archiveByteLimit(limits.maxRepoSizeMb),
       maxFileBytes: limits.maxFileSizeKb * 1024,
     });
   } catch (error) {
