@@ -66,7 +66,7 @@ export default async function ProjectSettingsPage({ params }: PageProps<"/projec
         <CardHeader>
           <CardTitle>Delete project</CardTitle>
           <CardDescription>
-            Deletes the project and its conversations, history and analysis from Vilopran. Your GitHub repository is
+            Deletes the project and its notes, history and analysis from ArchGit. Your GitHub repository is
             not touched.
           </CardDescription>
         </CardHeader>

@@ -18,7 +18,7 @@ export default async function ProjectFilesPage({ params }: PageProps<"/projects/
       <EmptyState
         icon={<FolderTree />}
         title="No files yet"
-        description="Connect and analyze a repository to browse the files Vilopran can see."
+        description="Connect and analyze a repository to browse the files ArchGit can see."
       />
     );
   }

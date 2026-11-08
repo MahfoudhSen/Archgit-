@@ -6,11 +6,9 @@ import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 
 const TABS = [
-  { slug: "", label: "Overview" },
   { slug: "architecture", label: "Architecture" },
+  { slug: "", label: "Overview" },
   { slug: "files", label: "Files" },
-  { slug: "conversations", label: "Conversations" },
-  { slug: "changes", label: "Changes" },
   { slug: "learning", label: "Learning" },
   { slug: "settings", label: "Settings" },
 ];

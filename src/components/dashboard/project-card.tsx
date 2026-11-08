@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { MessagesSquare } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,7 +13,6 @@ export type ProjectSummary = {
   github_repo_url: string | null;
   last_analyzed_at: string | null;
   updated_at: string;
-  conversationCount: number;
 };
 
 function subtitle(project: ProjectSummary, analyzed: boolean) {
@@ -28,7 +26,7 @@ export function ProjectCard({ project }: { project: ProjectSummary }) {
   const analyzed = Boolean(project.last_analyzed_at);
   return (
     <Link
-      href={`/projects/${project.id}`}
+      href={`/projects/${project.id}/architecture`}
       className="focus-visible:ring-ring/50 rounded-xl outline-none focus-visible:ring-[3px]"
     >
       <Card className="hover:border-primary/40 h-full gap-4 py-5 transition-colors">
@@ -36,11 +34,7 @@ export function ProjectCard({ project }: { project: ProjectSummary }) {
           <CardTitle className="truncate text-base">{project.name}</CardTitle>
           <CardDescription className="truncate">{subtitle(project, analyzed)}</CardDescription>
         </CardHeader>
-        <CardContent className="text-muted-foreground flex items-center justify-between gap-2 px-5 text-xs">
-          <span className="flex items-center gap-1.5">
-            <MessagesSquare className="size-3.5" />
-            {project.conversationCount} {project.conversationCount === 1 ? "conversation" : "conversations"}
-          </span>
+        <CardContent className="text-muted-foreground px-5 text-xs">
           <span>Last worked {timeAgo(project.updated_at)}</span>
         </CardContent>
         {!analyzed ? (

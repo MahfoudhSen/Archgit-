@@ -1,12 +1,30 @@
 import type { Metadata } from "next";
-import { Sparkles } from "lucide-react";
 
-import { EmptyState } from "@/components/app/empty-state";
+import { NotesWorkspace } from "@/components/notes/notes-workspace";
+import { createClient } from "@/lib/supabase/server";
 import { getProjectOr404 } from "@/server/projects";
 
 export const metadata: Metadata = { title: "Learning" };
 
-export default async function ProjectLearningPage({ params }: PageProps<"/projects/[id]/learning">) {
-  await getProjectOr404((await params).id);
-  return <EmptyState icon={<Sparkles />} title="Coming soon" description="Concepts you work with in this project will be recorded here as you build." />;
+export default async function ProjectLearningPage({ params, searchParams }: PageProps<"/projects/[id]/learning">) {
+  const [{ id }, query] = await Promise.all([params, searchParams]);
+  const project = await getProjectOr404(id);
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("project_notes")
+    .select("id, file_name, content, pushed_content, pushed_at, updated_at")
+    .eq("project_id", project.id)
+    .order("updated_at", { ascending: false });
+  if (error) throw error;
+
+  return (
+    <NotesWorkspace
+      projectId={project.id}
+      initialNotes={data}
+      initialNoteId={typeof query.note === "string" ? query.note : undefined}
+      repo={project.github_repo_full_name}
+      isExternal={project.is_external}
+      branch={project.default_branch}
+    />
+  );
 }

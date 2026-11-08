@@ -22,7 +22,7 @@ export type PlanLimits = {
 export const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
   free: {
     label: "Free",
-    maxProjects: 3,
+    maxProjects: null,
     aiRequestsPerMonth: 50,
     maxRepoSizeMb: 50,
     maxFilesAnalyzed: 500,

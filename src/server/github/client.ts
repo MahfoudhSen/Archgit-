@@ -2,13 +2,14 @@ import "server-only";
 
 /**
  * Thin GitHub REST client used with the user's own OAuth token, so every
- * call is limited to what that user can already see on GitHub.
+ * call is limited to what that user can already see on GitHub. Guests use it
+ * with no token or a public-only one.
  */
 
 // Overridable for GitHub Enterprise Server and local testing.
 const API = (process.env.GITHUB_API_URL || "https://api.github.com").replace(/\/$/, "");
 
-export type GitHubErrorKind = "unauthorized" | "forbidden" | "not_found" | "rate_limited" | "unavailable" | "unknown";
+export type GitHubErrorKind = "unauthorized" | "forbidden" | "not_found" | "rate_limited" | "unavailable" | "conflict" | "rejected" | "unknown";
 
 export class GitHubError extends Error {
   constructor(
@@ -59,23 +60,26 @@ function encodePath(path: string) {
 
 export class GitHubClient {
   constructor(
-    private readonly token: string,
+    private readonly token: string | null,
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
 
   private async request<T>(
     path: string,
-    init?: { accept?: string; signal?: AbortSignal; as?: "json" | "text" | "stream" },
+    init?: { accept?: string; signal?: AbortSignal; as?: "json" | "text" | "stream"; method?: string; body?: unknown },
   ): Promise<T> {
     let response: Response;
     try {
       response = await this.fetchImpl(`${API}${path}`, {
         headers: {
           Accept: init?.accept ?? "application/vnd.github+json",
-          Authorization: `Bearer ${this.token}`,
+          ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
           "X-GitHub-Api-Version": "2022-11-28",
-          "User-Agent": "Vilopran",
+          "User-Agent": "ArchGit",
+          ...(init?.body !== undefined ? { "Content-Type": "application/json" } : {}),
         },
+        method: init?.method,
+        body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
         signal: init?.signal,
         cache: "no-store",
       });
@@ -106,6 +110,12 @@ export class GitHubClient {
     }
     if (response.status === 404) {
       throw new GitHubError("Not found on GitHub, or your account can't access it.", "not_found", 404);
+    }
+    if (response.status === 409) {
+      throw new GitHubError("The file changed on GitHub at the same time.", "conflict", 409);
+    }
+    if (response.status === 422) {
+      throw new GitHubError("GitHub refused this change. The branch may be protected.", "rejected", 422);
     }
     if (response.status >= 500) {
       throw new GitHubError("GitHub is having trouble right now. Try again shortly.", "unavailable", response.status);
@@ -162,6 +172,32 @@ export class GitHubClient {
     return this.request<string>(`/repos/${fullName}/contents/${encodePath(path)}?ref=${encodeURIComponent(ref)}`, {
       accept: "application/vnd.github.raw+json",
       as: "text",
+    });
+  }
+
+  /** The blob sha of a file on a branch, or null when it doesn't exist there. */
+  async getFileSha(fullName: string, path: string, branch: string): Promise<string | null> {
+    assertRepoFullName(fullName);
+    try {
+      const file = await this.request<{ sha: string }>(`/repos/${fullName}/contents/${encodePath(path)}?ref=${encodeURIComponent(branch)}`);
+      return file.sha;
+    } catch (error) {
+      if (error instanceof GitHubError && error.kind === "not_found") return null;
+      throw error;
+    }
+  }
+
+  /** Creates or updates one file with a commit. `sha` must be the current blob when updating. */
+  putFile(fullName: string, path: string, input: { branch: string; message: string; text: string; sha: string | null }) {
+    assertRepoFullName(fullName);
+    return this.request<{ content: { sha: string; html_url: string } }>(`/repos/${fullName}/contents/${encodePath(path)}`, {
+      method: "PUT",
+      body: {
+        message: input.message,
+        branch: input.branch,
+        content: Buffer.from(input.text, "utf8").toString("base64"),
+        ...(input.sha ? { sha: input.sha } : {}),
+      },
     });
   }
 

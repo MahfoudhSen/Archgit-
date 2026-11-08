@@ -12,13 +12,17 @@ import {
   MiniMap,
   type NodeChange,
   type NodeTypes,
+  Position,
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
 } from "@xyflow/react";
+import { Maximize, Minimize } from "lucide-react";
 
 import { gsap, MOTION_OK, useGSAP } from "@/components/motion/gsap";
+import { edgesToDraw, focusedNode } from "@/lib/architecture/edge-visibility";
 import { layoutArchitecture, NODE_WIDTH } from "@/lib/architecture/layout";
+import { recallMap, rememberMap } from "@/lib/architecture/map-memory";
 import { type Architecture, LAYERS, type LayerId, RELATIONSHIP_LABELS } from "@/lib/architecture/types";
 import { cn } from "@/lib/utils";
 import { type ArchFlowNode, ArchNode, LAYER_COLORS, type LaneFlowNode, LaneNode, nodeHeight } from "./arch-node";
@@ -28,10 +32,19 @@ const nodeTypes: NodeTypes = { arch: ArchNode, lane: LaneNode };
 const LANE_INSET = 32;
 
 type Props = {
+  /** Separates one project's remembered map from another's. */
+  projectId: string;
   architecture: Architecture;
   /** Base for file links, e.g. https://github.com/owner/repo/blob/<sha>/ */
   fileUrlBase: string | null;
 };
+
+/** "best_model.pkl" or "best_model.pkl + 2 more". */
+function dataLabel(files: string[] | undefined): string {
+  if (!files?.length) return RELATIONSHIP_LABELS["shares-data"];
+  const name = files[0]!.split("/").pop()!;
+  return files.length > 1 ? `${name} + ${files.length - 1} more` : name;
+}
 
 export function ArchitectureMap(props: Props) {
   return (
@@ -41,14 +54,25 @@ export function ArchitectureMap(props: Props) {
   );
 }
 
-function MapCanvas({ architecture, fileUrlBase }: Props) {
+function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
   const { fitView } = useReactFlow();
   const scope = useRef<HTMLDivElement>(null);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
-  const [hiddenLayers, setHiddenLayers] = useState<Set<LayerId>>(() => new Set());
+  // A new analysis is a new map, so it starts fresh.
+  const memoryKey = `${projectId}:${architecture.generatedAt}`;
+  const [restored] = useState(() =>
+    recallMap(
+      memoryKey,
+      architecture.nodes.map((node) => node.id),
+    ),
+  );
+  const [selectedId, setSelectedId] = useState<string | null>(restored?.selectedId ?? null);
+  const [hoveredId, setHoveredId] = useState<string | null>(restored?.litId ?? null);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(restored?.expanded));
+  const [hiddenLayers, setHiddenLayers] = useState<Set<LayerId>>(() => new Set(restored?.hiddenLayers as LayerId[] | undefined));
+  const [project, setProject] = useState<string | null>(restored?.project ?? null);
+  const viewport = useRef(restored?.viewport ?? null);
   const [relayout, setRelayout] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
   const [ready, setReady] = useState(false);
 
   const toggleExpanded = useCallback((id: string) => {
@@ -61,6 +85,18 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
     });
   }, []);
 
+  const remember = useCallback(() => {
+    rememberMap(memoryKey, {
+      selectedId,
+      litId: hoveredId,
+      expanded: [...expanded],
+      hiddenLayers: [...hiddenLayers],
+      project,
+      viewport: viewport.current,
+    });
+  }, [memoryKey, selectedId, hoveredId, expanded, hiddenLayers, project]);
+  useEffect(remember, [remember]);
+
   useEffect(() => {
     if (!relayout) return;
     const timer = setTimeout(() => setRelayout(false), 320);
@@ -68,11 +104,11 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
   }, [relayout]);
 
   const visible = useMemo(() => {
-    const nodes = architecture.nodes.filter((n) => !hiddenLayers.has(n.layer));
+    const nodes = architecture.nodes.filter((n) => !hiddenLayers.has(n.layer) && (!project || n.project === project));
     const ids = new Set(nodes.map((n) => n.id));
     const edges = architecture.edges.filter((e) => ids.has(e.source) && ids.has(e.target));
     return { nodes, edges, ids };
-  }, [architecture, hiddenLayers]);
+  }, [architecture, hiddenLayers, project]);
 
   const layout = useMemo(
     () =>
@@ -87,7 +123,7 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
     [visible, expanded],
   );
 
-  const focusId = selectedId ?? hoveredId;
+  const focusId = focusedNode(selectedId, hoveredId);
   const related = useMemo(() => {
     if (!focusId) return null;
     const ids = new Set([focusId]);
@@ -117,19 +153,25 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
     }));
     const archNodes: ArchFlowNode[] = visible.nodes.map((node) => {
       const isExpanded = expanded.has(node.id);
+      const height = nodeHeight(node, isExpanded);
       return {
         id: node.id,
         type: "arch",
         position: layout.positions.get(node.id)!,
         width: NODE_WIDTH,
-        height: nodeHeight(node, isExpanded),
+        height,
+        // Known anchor points, so an arrow never waits on the browser measuring its box.
+        handles: [
+          { type: "target", position: Position.Top, x: NODE_WIDTH / 2 - 0.5, y: 0, width: 1, height: 1 },
+          { type: "source", position: Position.Bottom, x: NODE_WIDTH / 2 - 0.5, y: height - 1, width: 1, height: 1 },
+        ],
         selected: node.id === selectedId,
         ariaLabel: `${node.name}, ${node.type}`,
         data: {
           node,
           expanded: isExpanded,
-          height: nodeHeight(node, isExpanded),
-          dimmed: related !== null && !related.has(node.id),
+          height,
+          dimmed: related !== null && !related.has(node.id) && node.id !== selectedId,
           related: related !== null && related.has(node.id) && node.id !== focusId,
           onToggle: toggleExpanded,
         },
@@ -140,23 +182,31 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
 
   // Labels only when they stay readable; the inspector lists every relationship.
   const showLabels =
-    selectedId !== null && visible.edges.filter((e) => e.source === selectedId || e.target === selectedId).length <= 6;
+    focusId !== null && visible.edges.filter((e) => e.source === focusId || e.target === focusId).length <= 6;
 
   const edges = useMemo<Edge[]>(
     () =>
-      visible.edges
-        // Links to shared helper code would tangle the overview; show them for the focused part only.
-        .filter((edge) => edge.relationship !== "imports" || edge.source === focusId || edge.target === focusId)
+      edgesToDraw(visible.edges, focusId)
         .map((edge) => {
           const active = focusId !== null && (edge.source === focusId || edge.target === focusId);
           const faded = focusId !== null && !active;
           const soft = edge.relationship === "imports";
-          const color = active ? "var(--primary)" : "color-mix(in oklch, var(--foreground) 30%, transparent)";
+          const isData = edge.relationship === "shares-data";
+          const color = active
+            ? "var(--primary)"
+            : isData
+              ? "var(--layer-external)"
+              : "color-mix(in oklch, var(--foreground) 55%, transparent)";
           return {
             id: edge.id,
             source: edge.source,
             target: edge.target,
-            label: active && showLabels ? RELATIONSHIP_LABELS[edge.relationship] : undefined,
+            label:
+              active && showLabels
+                ? isData
+                  ? dataLabel(edge.dataFiles)
+                  : RELATIONSHIP_LABELS[edge.relationship]
+                : undefined,
             labelStyle: { fill: "var(--foreground)", fontSize: 11 },
             labelBgStyle: { fill: "var(--card)" },
             labelBgPadding: [6, 3] as [number, number],
@@ -173,8 +223,8 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
             style: {
               stroke: color,
               strokeWidth: active ? 1.75 : Math.min(1 + edge.weight * 0.08, 1.75),
-              strokeDasharray: soft && !active ? "4 4" : undefined,
-              opacity: faded ? 0.08 : active ? 1 : 0.45,
+              strokeDasharray: isData ? "2 5" : soft && !active ? "4 4" : undefined,
+              opacity: faded ? 0.25 : active ? 1 : 0.8,
               transition: "opacity 200ms, stroke 200ms",
             },
           };
@@ -199,21 +249,57 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
     });
   };
 
-  // Refit when layers are shown or hidden.
-  const firstFit = useRef(true);
+  const enterFullscreen = () => {
+    setFullscreen(true);
+    // Filling the browser window still works where real full screen isn't allowed.
+    scope.current?.requestFullscreen?.().catch(() => {});
+  };
+  const exitFullscreen = useCallback(() => {
+    setFullscreen(false);
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  }, []);
+
   useEffect(() => {
-    if (firstFit.current) {
-      firstFit.current = false;
-      return;
-    }
-    const frame = requestAnimationFrame(() => fitView({ padding: 0.15, duration: 300 }));
+    if (!fullscreen) return;
+    const onChange = () => {
+      if (!document.fullscreenElement) setFullscreen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") exitFullscreen();
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [fullscreen, exitFullscreen]);
+
+  // Refit once the canvas has its new size.
+  const fittedFullscreen = useRef(fullscreen);
+  useEffect(() => {
+    if (fittedFullscreen.current === fullscreen) return;
+    fittedFullscreen.current = fullscreen;
+    const timer = setTimeout(() => fitView({ padding: 0.15, minZoom: 0.45, duration: 300 }), 150);
+    return () => clearTimeout(timer);
+  }, [fullscreen, fitView]);
+
+  // Refit when layers are shown or hidden, or another project is picked.
+  const fittedLayers = useRef(hiddenLayers);
+  const fittedProject = useRef(project);
+  useEffect(() => {
+    if (fittedLayers.current === hiddenLayers && fittedProject.current === project) return;
+    fittedLayers.current = hiddenLayers;
+    fittedProject.current = project;
+    const frame = requestAnimationFrame(() => fitView({ padding: 0.15, minZoom: 0.45, duration: 300 }));
     return () => cancelAnimationFrame(frame);
-  }, [hiddenLayers, fitView]);
+  }, [hiddenLayers, project, fitView]);
 
   // Build-in once the canvas is ready: layers appear top to bottom.
   useGSAP(
     () => {
-      if (!ready) return;
+      // Coming back continues the map, so there's nothing to build in.
+      if (!ready || restored) return;
       const mm = gsap.matchMedia();
       mm.add(MOTION_OK, () => {
         const tl = gsap.timeline();
@@ -233,23 +319,52 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
             index === 0 ? 0 : "-=0.2",
           );
         });
-        tl.from(
-          scope.current?.querySelectorAll(".react-flow__edge") ?? [],
-          { autoAlpha: 0, duration: 0.4, clearProps: "opacity,visibility" },
-          "-=0.15",
-        );
       });
       return () => mm.revert();
     },
-    { scope, dependencies: [ready] },
+    { scope, dependencies: [ready, restored] },
   );
 
   const selected = selectedId ? architecture.nodes.find((n) => n.id === selectedId) : undefined;
+  const inspector = selected ? (
+    <Inspector
+      node={selected}
+      architecture={architecture}
+      fileUrl={(path) => (fileUrlBase ? `${fileUrlBase}${path.split("/").map(encodeURIComponent).join("/")}` : null)}
+      onSelect={setSelectedId}
+      onClose={() => setSelectedId(null)}
+    />
+  ) : null;
   const usedLayers = LAYERS.filter((layer) => architecture.nodes.some((n) => n.layer === layer.id));
+  const projects = [...new Set(architecture.nodes.flatMap((n) => (n.project ? [n.project] : [])))];
+  const noConnections = visible.nodes.length > 1 && visible.edges.length === 0;
 
   return (
     <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
       <div className="min-w-0 space-y-3">
+        {projects.length > 1 ? (
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Choose a project">
+            <span className="text-muted-foreground text-xs">Projects in this repository:</span>
+            {[null, ...projects].map((name) => (
+              <button
+                key={name ?? "all"}
+                type="button"
+                aria-pressed={project === name}
+                onClick={() => {
+                  setProject(name);
+                  setSelectedId(null);
+                  setHoveredId(null);
+                }}
+                className={cn(
+                  "rounded-md border px-2.5 py-1 text-xs font-medium transition-colors",
+                  project === name ? "bg-primary text-primary-foreground border-primary" : "hover:bg-accent",
+                )}
+              >
+                {name ?? "All"}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Show layers">
           {usedLayers.map((layer) => {
             const hidden = hiddenLayers.has(layer.id);
@@ -281,7 +396,10 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
         <div
           ref={scope}
           className={cn(
-            "vp-flow bg-card/40 relative h-[min(72vh,760px)] min-h-[480px] overflow-hidden rounded-xl border",
+            "vp-flow overflow-hidden",
+            fullscreen
+              ? "bg-background fixed inset-0 z-50 h-svh w-screen"
+              : "bg-card/40 relative h-[min(72vh,760px)] min-h-[480px] rounded-xl border",
             relayout && "vp-relayout",
           )}
         >
@@ -291,17 +409,28 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
             nodeTypes={nodeTypes}
             onNodesChange={onNodesChange}
             onNodeMouseEnter={(_, node) => !node.id.startsWith("lane:") && setHoveredId(node.id)}
-            onNodeMouseLeave={() => setHoveredId(null)}
-            onPaneClick={() => setSelectedId(null)}
+            // With nothing selected, the last box pointed at stays lit until another takes over or the map is clicked.
+            onNodeMouseLeave={() => {
+              if (selectedId) setHoveredId(null);
+            }}
+            onPaneClick={() => {
+              setSelectedId(null);
+              setHoveredId(null);
+            }}
             onInit={() => setReady(true)}
             nodesDraggable={false}
             nodesConnectable={false}
             edgesFocusable={false}
-            fitView
+            fitView={!restored?.viewport}
+            defaultViewport={restored?.viewport ?? undefined}
+            onMoveEnd={(_, next) => {
+              viewport.current = next;
+              remember();
+            }}
             fitViewOptions={{ padding: 0.15, minZoom: 0.45 }}
             minZoom={0.2}
             maxZoom={2}
-            proOptions={{ hideAttribution: true }}
+            attributionPosition="bottom-left"
             colorMode="dark"
           >
             <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--grid-dot)" />
@@ -319,6 +448,28 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
               style={{ width: 160, height: 110 }}
             />
           </ReactFlow>
+          {noConnections ? (
+            <p
+              role="status"
+              className="bg-card/95 absolute bottom-3 left-1/2 z-10 w-[min(32rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-lg border p-3 text-sm backdrop-blur"
+            >
+              <span className="font-medium">No connections found.</span>{" "}
+              <span className="text-muted-foreground">
+                These parts may still work together, but ArchGit found no imports, API calls, or saved files they share.
+              </span>
+            </p>
+          ) : null}
+          <button
+            type="button"
+            onClick={fullscreen ? exitFullscreen : enterFullscreen}
+            className="bg-card hover:bg-accent absolute top-3 right-3 z-10 flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium"
+          >
+            {fullscreen ? <Minimize className="size-3.5" /> : <Maximize className="size-3.5" />}
+            {fullscreen ? "Exit full screen" : "Full screen"}
+          </button>
+          {fullscreen && inspector ? (
+            <div className="absolute top-14 right-3 bottom-3 z-10 w-80 max-w-[calc(100vw-1.5rem)]">{inspector}</div>
+          ) : null}
           {!selected ? (
             <p className="text-muted-foreground bg-card/80 pointer-events-none absolute top-3 left-3 rounded-md border px-2.5 py-1 text-xs backdrop-blur">
               Click a component to see what it does
@@ -329,15 +480,7 @@ function MapCanvas({ architecture, fileUrlBase }: Props) {
       <div className="lg:pt-10">
         {selected ? (
           <div className="lg:sticky lg:top-6 lg:h-[min(72vh,760px)]">
-            <Inspector
-              node={selected}
-              architecture={architecture}
-              fileUrl={(path) =>
-                fileUrlBase ? `${fileUrlBase}${path.split("/").map(encodeURIComponent).join("/")}` : null
-              }
-              onSelect={setSelectedId}
-              onClose={() => setSelectedId(null)}
-            />
+            {fullscreen ? null : inspector}
           </div>
         ) : (
           <Legend />
@@ -356,10 +499,15 @@ function Legend() {
           Each box is a part of your app. Bands group them into layers, from what users see down to where data lives.
         </li>
         <li>
-          Arrows point from a part to what it uses. Links to shared helper code show as dashed arrows when you select a
-          box.
+          Arrows point from a part to what it uses. Dashed arrows are links to shared helper code. Very large maps show
+          the strongest of those, and all of a box&apos;s links when you point at or select it. Dotted arrows mean one
+          part saves a file that another part loads.
         </li>
-        <li>Click a box to see its files and connections. Use the arrow on a box to list its files in place.</li>
+        <li>
+          Point at any box to light up its connections, which stay lit until you point at another box. Click a box to see
+          its details, and click empty space to clear everything.
+          Use the arrow on a box to list its files in place.
+        </li>
       </ul>
     </div>
   );
