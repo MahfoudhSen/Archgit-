@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { ExternalLink, TriangleAlert } from "lucide-react";
 
+import { DetailedMapPanel } from "@/components/ai/detailed-map-panel";
 import { ArchitectureMap } from "@/components/architecture/architecture-map";
 import { RememberCodebase } from "@/components/explore/recent-codebases";
 import { Button } from "@/components/ui/button";
@@ -68,6 +69,10 @@ export default async function ExploreRepoPage({ params, searchParams }: Props) {
         </a>
       </div>
       {map.summary ? <p className="text-muted-foreground max-w-3xl text-sm">{map.summary}</p> : null}
+      <DetailedMapPanel
+        target={{ kind: "guest", repo: map.repo, branch: typeof query.branch === "string" ? query.branch : null }}
+        isDetailed={map.architecture.source === "ai"}
+      />
       <ArchitectureMap projectId={`guest:${map.repo}`} architecture={map.architecture} fileUrlBase={commit ? `${map.repoUrl}/blob/${commit}/` : null} />
     </>
   );

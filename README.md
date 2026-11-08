@@ -165,6 +165,13 @@ first deploy.
 5. **Domain.** In Vercel, add `archgit.com` and `www.archgit.com` under
    Settings > Domains, then add the DNS records Vercel shows at your registrar.
 
+**Bring your own OpenAI key.** On any map, people can click **Make a detailed
+map with AI** and paste their own OpenAI secret key. The map is planned with
+`gpt-6-luna` (change it with `OPENAI_MODEL`) and billed to their OpenAI
+account, usually around a cent. The key stays in their browser if they choose
+and is sent to the server only for that one request; it is never stored or
+logged, and OpenAI's error messages (which can echo the key) are never shown.
+
 **Detailed maps (optional, costs money).** Set `AI_PROVIDER_KEY` to an
 Anthropic API key and every new map, for signed-in users and guests, is planned
 by AI from the file tree, README and a sample of code: more parts, subsystem
