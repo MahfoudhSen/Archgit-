@@ -7,7 +7,7 @@ import {
   type ArchitectureNode,
   LAYERS,
   NODE_TYPE_LABELS,
-  RELATIONSHIP_LABELS,
+  edgeText,
 } from "@/lib/architecture/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -73,6 +73,21 @@ export function Inspector({
           <p className="leading-relaxed">{node.description || "No description yet."}</p>
         </section>
 
+        {node.highlights?.length ? (
+          <section className="space-y-1.5">
+            <h3 className="text-muted-foreground text-xs font-medium tracking-wider uppercase">
+              {node.type === "api" ? "Endpoints" : node.id.startsWith("docs:") ? "Includes" : "Main parts in the code"}
+            </h3>
+            <ul className="flex flex-wrap gap-1.5">
+              {node.highlights.map((item) => (
+                <li key={item} className="bg-muted rounded px-1.5 py-0.5 font-mono text-xs">
+                  {item}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
         {node.fileCount > 0 ? (
           <section className="space-y-1.5">
             <h3 className="text-muted-foreground text-xs font-medium tracking-wider uppercase">
@@ -135,7 +150,7 @@ export function Inspector({
           <Connections
             title="Used by"
             icon={<ArrowUpLeft className="size-3.5" />}
-            items={usedBy.map((e) => ({ id: e.source, label: `${e.label ?? RELATIONSHIP_LABELS[e.relationship]} this${e.inferred ? " (implied)" : ""}` }))}
+            items={usedBy.map((e) => ({ id: e.source, label: `${edgeText(e)}${e.inferred ? " (implied)" : ""}` }))}
             byId={byId}
             onSelect={onSelect}
             empty="Nothing in the app uses this directly."
@@ -145,7 +160,7 @@ export function Inspector({
           <Connections
             title="Depends on"
             icon={<ArrowDownRight className="size-3.5" />}
-            items={dependsOn.map((e) => ({ id: e.target, label: `${e.label ?? RELATIONSHIP_LABELS[e.relationship]}${e.inferred ? " (implied)" : ""}` }))}
+            items={dependsOn.map((e) => ({ id: e.target, label: `${edgeText(e)}${e.inferred ? " (implied)" : ""}` }))}
             byId={byId}
             onSelect={onSelect}
             empty="This doesn't depend on other parts of the app."

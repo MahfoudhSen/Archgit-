@@ -143,8 +143,32 @@ describe("buildArchitecture", () => {
     for (let i = 0; i < 15; i++) files[`src/app/section${i}/page.tsx`] = "";
     const a = build(files);
     const pages = a.nodes.filter((n) => n.type === "page");
-    expect(pages).toHaveLength(8);
-    expect(pages.find((n) => n.id === "page:other")).toMatchObject({ name: "Other pages", fileCount: 8 });
+    expect(pages).toHaveLength(12);
+    expect(pages.find((n) => n.id === "page:other")).toMatchObject({ name: "Other pages", fileCount: 4 });
+  });
+
+  it("labels arrows with the names used and lists what each part offers", () => {
+    const a = build({
+      "src/app/login/page.tsx": 'import { signIn, getUser } from "../../lib/auth";\nexport default function Login() {}',
+      "src/lib/auth.ts": "/** Signs people in with Supabase and reads their session. */\nexport async function signIn() {}\nexport function getUser() {}\nexport function unused() {}",
+      "src/app/api/orders/route.ts": "export async function GET() {}\nexport async function POST() {}",
+    });
+    const edge = a.edges.find((e) => e.target === "auth:core")!;
+    expect(edge.symbols).toEqual(["getUser", "signIn"]);
+    const auth = a.nodes.find((n) => n.id === "auth:core")!;
+    expect(auth.description).toMatch(/^Signs people in with Supabase/);
+    expect(auth.highlights?.slice(0, 2)).toEqual(["getUser", "signIn"]);
+    expect(auth.highlights).toContain("unused");
+    expect(a.nodes.find((n) => n.type === "api")!.highlights).toEqual(["GET /api/orders", "POST /api/orders"]);
+  });
+
+  it("maps a curated list from its README", () => {
+    const readme = "# Awesome\n## Contents\n- [Audio](#audio)\n## Audio\n- [Foo](https://x)\n- [Bar](https://y)\n## Video\n### Players\n- [Baz](https://z)\n";
+    const a = build({ "README.md": readme, ".github/workflows/check.yml": "name: Check links\non: push" });
+    expect(a.nodes.map((n) => n.name)).toEqual(["README", "Audio", "Video", "GitHub Actions"]);
+    expect(a.nodes.find((n) => n.name === "Audio")).toMatchObject({ detail: "2 entries" });
+    expect(a.edges.find((e) => e.target === "docs:section:audio")).toMatchObject({ label: "lists 2" });
+    expect(a.edges.find((e) => e.source === "docs:workflows")).toBeUndefined();
   });
 
   it("is deterministic", () => {
