@@ -205,7 +205,7 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
               active && showLabels
                 ? isData
                   ? dataLabel(edge.dataFiles)
-                  : RELATIONSHIP_LABELS[edge.relationship]
+                  : (edge.label ?? RELATIONSHIP_LABELS[edge.relationship])
                 : undefined,
             labelStyle: { fill: "var(--foreground)", fontSize: 11 },
             labelBgStyle: { fill: "var(--card)" },
@@ -223,7 +223,7 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
             style: {
               stroke: color,
               strokeWidth: active ? 1.75 : Math.min(1 + edge.weight * 0.08, 1.75),
-              strokeDasharray: isData ? "2 5" : soft && !active ? "4 4" : undefined,
+              strokeDasharray: isData ? "2 5" : edge.inferred || (soft && !active) ? "4 4" : undefined,
               opacity: faded ? 0.25 : active ? 1 : 0.8,
               transition: "opacity 200ms, stroke 200ms",
             },

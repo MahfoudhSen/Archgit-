@@ -5,7 +5,6 @@ import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { GitHubClient } from "@/server/github/client";
-import type { ArchitectureBrief } from "@/server/ai/provider";
 
 const repo: Record<string, string> = {
   "src/app/login/page.tsx": 'import { signIn } from "../../lib/auth";',
@@ -54,15 +53,28 @@ let used = 0;
 vi.mock("@/server/usage", () => ({ getMonthlyUsage: async () => ({ used, limit: 50 }) }));
 
 let aiConfigured = true;
-const analyzeRepository = vi.fn(async (brief: ArchitectureBrief) => ({
+const detailedPlan = {
   summary: "A small shop where students sign in.",
-  nodes: brief.nodes.map((n) => ({ id: n.id, name: `${n.name}!`, description: "Explained.", concepts: ["Authentication"] })),
+  groups: [{ id: "auth", label: "Sign-in" }],
+  nodes: [
+    { id: "login", label: "Login Page", type: "page", layer: "frontend", group: "", path: "src/app/login/page.tsx", description: "Signs in." },
+    { id: "auth", label: "Auth Helper", type: "auth", layer: "backend", group: "auth", path: "src/lib/auth.ts", description: "Talks to Supabase." },
+    { id: "supabase", label: "Supabase", type: "external", layer: "external", group: "", path: "", description: "Accounts." },
+  ],
+  edges: [
+    { source: "login", target: "auth", relationship: "calls", label: "signs in via", evidencePath: "src/app/login/page.tsx", inferred: false },
+    { source: "auth", target: "supabase", relationship: "authenticates", label: "authenticates", evidencePath: "src/lib/auth.ts", inferred: false },
+  ],
+};
+const generate = vi.fn(async (_request: { messages: { content: string }[] }) => ({
+  text: JSON.stringify(detailedPlan),
   model: "claude-test",
   usage: { inputTokens: 100, outputTokens: 20 },
+  finishReason: "complete" as const,
 }));
 vi.mock("@/server/ai", () => ({
   isAIConfigured: () => aiConfigured,
-  getAIProvider: () => ({ analyzeRepository }),
+  getAIProvider: () => ({ generate }),
 }));
 
 const { analyzeArchitecture } = await import("./analyze");
@@ -89,19 +101,19 @@ describe("analyzeArchitecture", () => {
     writes.length = 0;
     used = 0;
     aiConfigured = true;
-    analyzeRepository.mockClear();
+    generate.mockClear();
   });
 
-  it("builds the map, adds AI descriptions, records usage and saves it", async () => {
+  it("builds a detailed map, records usage and saves it", async () => {
     const outcome = await analyzeArchitecture(input);
     expect(outcome.ok).toBe(true);
     if (!outcome.ok) return;
-    expect(outcome.architecture.source).toBe("static+ai");
-    expect(outcome.architecture.nodes.find((n) => n.id === "auth:core")?.name).toBe("Auth service!");
-    expect(outcome.architecture.edges.map((e) => e.id)).toContain("page:login->auth:core");
+    expect(outcome.architecture.source).toBe("ai");
+    expect(outcome.architecture.nodes.find((n) => n.id === "auth-helper")).toMatchObject({ group: "Sign-in", files: ["src/lib/auth.ts"] });
+    expect(outcome.architecture.edges.map((e) => e.label)).toEqual(["signs in via", "authenticates"]);
 
-    const brief = analyzeRepository.mock.calls[0]![0];
-    const sent = JSON.stringify(brief);
+    const sent = generate.mock.calls[0]![0].messages[0]!.content;
+    expect(sent).toContain("src/lib/auth.ts");
     expect(sent).not.toContain("super-secret");
     expect(sent).not.toContain("hunter2");
     expect(sent).not.toContain(".env.local");
@@ -117,14 +129,14 @@ describe("analyzeArchitecture", () => {
   it("skips AI when the monthly limit is used up", async () => {
     used = 50;
     const outcome = await analyzeArchitecture(input);
-    expect(analyzeRepository).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
     expect(outcome.ok && outcome.architecture.source).toBe("static");
     expect(outcome.ok && outcome.aiNote).toMatch(/used this month's AI actions/);
     expect(writes.some((w) => w.table === "ai_usage_events")).toBe(false);
   });
 
   it("falls back to code analysis when the AI call fails, and works without AI configured", async () => {
-    analyzeRepository.mockRejectedValueOnce(new Error("down"));
+    generate.mockRejectedValueOnce(new Error("down"));
     const failed = await analyzeArchitecture(input);
     expect(failed.ok && failed.architecture.source).toBe("static");
     expect(failed.ok && failed.summary).toMatch(/^A Next\.js \+ Supabase application/);
@@ -132,6 +144,6 @@ describe("analyzeArchitecture", () => {
     aiConfigured = false;
     const offline = await analyzeArchitecture(input);
     expect(offline.ok).toBe(true);
-    expect(analyzeRepository).toHaveBeenCalledTimes(1);
+    expect(generate).toHaveBeenCalledTimes(1);
   });
 });

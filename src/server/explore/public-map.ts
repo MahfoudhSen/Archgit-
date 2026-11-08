@@ -5,7 +5,10 @@ import { parseArchitecture } from "@/lib/architecture/types";
 import type { RepoLink } from "@/lib/github-link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Json } from "@/lib/supabase/database.types";
+import type { AIProvider } from "@/server/ai/provider";
+import { readmePathIn } from "@/server/architecture/ai-map";
 import { buildArchitecture, staticSummary } from "@/server/architecture/build";
+import { detailedMap } from "@/server/architecture/detailed";
 import { isParseable } from "@/server/architecture/imports";
 import { extractTarGz, TarLimitError } from "@/server/architecture/tar";
 import { GitHubClient, GitHubError } from "@/server/github/client";
@@ -34,7 +37,13 @@ const NOT_FOUND = "Couldn't find that public repository or branch. Guests can on
  */
 export async function getPublicMap(
   link: RepoLink,
-  deps: { github: Pick<GitHubClient, "getRepo" | "getBranch" | "getTree" | "getFileText" | "downloadTarball">; cache: MapCache; allowNewAnalysis: () => boolean | Promise<boolean> },
+  deps: {
+    github: Pick<GitHubClient, "getRepo" | "getBranch" | "getTree" | "getFileText" | "downloadTarball">;
+    cache: MapCache;
+    allowNewAnalysis: () => boolean | Promise<boolean>;
+    /** When set, guests get the detailed map; otherwise the code-analysis map. */
+    ai?: AIProvider | null;
+  },
 ): Promise<PublicMapResult> {
   const { github, cache } = deps;
   const limits = limitsFor("free");
@@ -57,7 +66,8 @@ export async function getPublicMap(
     const cached = await cache.get(cacheKey, branchName).catch(() => null);
     if (cached?.commitSha === sha) {
       const architecture = parseArchitecture(cached.architecture as Json);
-      if (architecture) return result(architecture, cached.summary ?? "");
+      // A code-analysis map saved before AI was switched on is made again in detail.
+      if (architecture && (!deps.ai || architecture.source === "ai")) return result(architecture, cached.summary ?? "");
     }
 
     if (!(await deps.allowNewAnalysis())) {
@@ -84,15 +94,29 @@ export async function getPublicMap(
     const dependencies: Dependency[] = manifests.flatMap((entry) => (entry ? parseManifest(entry.path, entry.text) : []));
     const frameworks = detectFrameworks(paths, dependencies);
 
-    const wanted = new Set(paths.filter((path) => isParseable(path) || RESOLVER_CONFIG.test(path)));
+    // Taken from the whole tree: curated lists often have a README too large to analyze as code.
+    const readmePath = readmePathIn(tree.tree.filter((entry) => entry.type === "blob").map((entry) => entry.path));
+    const wanted = new Set(paths.filter((path) => isParseable(path) || RESOLVER_CONFIG.test(path) || path === readmePath));
     const contents = await extractTarGz(await github.downloadTarball(repo.full_name, sha), {
       want: (path) => wanted.has(path),
       maxUnpackedBytes: archiveByteLimit(limits.maxRepoSizeMb),
       maxFileBytes: limits.maxFileSizeKb * 1024,
     });
 
-    const architecture = buildArchitecture({ files: plan.files, contents, frameworks, commitSha: sha, snapshotId: null });
-    const summary = staticSummary(architecture, stackSummary(frameworks));
+    let architecture = buildArchitecture({ files: plan.files, contents, frameworks, commitSha: sha, snapshotId: null });
+    let summary = staticSummary(architecture, stackSummary(frameworks));
+    if (deps.ai) {
+      const detailed = await detailedMap(deps.ai, {
+        paths,
+        contents,
+        readmePath,
+        staticMap: architecture,
+        stack: stackSummary(frameworks),
+        commitSha: sha,
+        snapshotId: null,
+      });
+      if (detailed) ({ architecture, summary } = detailed);
+    }
     await cache.put(cacheKey, branchName, sha, architecture, summary).catch((error) => console.error("Public map cache write failed", error));
     return result(architecture, summary);
   } catch (error) {

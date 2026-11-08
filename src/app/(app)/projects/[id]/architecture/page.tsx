@@ -65,7 +65,12 @@ export default async function ProjectArchitecturePage({ params }: PageProps<"/pr
             {architecture.nodes.length} components, {architecture.edges.length} connections
           </span>
           <span>Mapped {timeAgo(architecture.generatedAt)}</span>
-          {architecture.source === "static+ai" ? (
+          {architecture.source === "ai" ? (
+            <span className="flex items-center gap-1">
+              <Sparkles className="size-3.5" />
+              Detailed map planned by AI, checked against your code
+            </span>
+          ) : architecture.source === "static+ai" ? (
             <span className="flex items-center gap-1">
               <Sparkles className="size-3.5" />
               Descriptions written by AI from your code
