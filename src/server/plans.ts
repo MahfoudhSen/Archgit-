@@ -13,6 +13,7 @@ export type PlanLimits = {
   label: string;
   maxProjects: number | null;
   aiRequestsPerMonth: number | null;
+  /** Size of the files at the analyzed commit, not the whole git history. */
   maxRepoSizeMb: number;
   maxFilesAnalyzed: number;
   maxFileSizeKb: number;
@@ -24,7 +25,7 @@ export const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     label: "Free",
     maxProjects: null,
     aiRequestsPerMonth: 50,
-    maxRepoSizeMb: 50,
+    maxRepoSizeMb: 300,
     maxFilesAnalyzed: 500,
     maxFileSizeKb: 256,
     maxMessageChars: 8_000,
@@ -33,7 +34,7 @@ export const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     label: "Pro",
     maxProjects: null,
     aiRequestsPerMonth: 1_000,
-    maxRepoSizeMb: 500,
+    maxRepoSizeMb: 1_000,
     maxFilesAnalyzed: 5_000,
     maxFileSizeKb: 1_024,
     maxMessageChars: 32_000,

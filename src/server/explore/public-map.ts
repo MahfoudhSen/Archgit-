@@ -10,6 +10,7 @@ import { isParseable } from "@/server/architecture/imports";
 import { extractTarGz, TarLimitError } from "@/server/architecture/tar";
 import { GitHubClient, GitHubError } from "@/server/github/client";
 import { detectFrameworks, parseManifest, selectManifestPaths, stackSummary, type Dependency } from "@/server/ingestion/detect";
+import { archiveByteLimit, checkoutBytes, megabytes } from "@/server/ingestion/checkout-size";
 import { planIngestion } from "@/server/ingestion/plan";
 import { limitsFor } from "@/server/plans";
 
@@ -40,10 +41,6 @@ export async function getPublicMap(
   try {
     const repo = await github.getRepo(link.fullName);
     if (repo.private) return { ok: false, error: NOT_FOUND };
-    if (repo.size / 1024 > limits.maxRepoSizeMb) {
-      return { ok: false, error: `This repository is about ${Math.round(repo.size / 1024)} MB. Guests can map repositories up to ${limits.maxRepoSizeMb} MB.` };
-    }
-
     const branchName = link.branch ?? repo.default_branch;
     const branch = await github.getBranch(repo.full_name, branchName);
     const sha = branch.commit.sha;
@@ -68,6 +65,10 @@ export async function getPublicMap(
     }
 
     const tree = await github.getTree(repo.full_name, sha);
+    const bytes = checkoutBytes(tree.tree);
+    if (bytes > limits.maxRepoSizeMb * 1024 * 1024) {
+      return { ok: false, error: `The files in this repository add up to about ${megabytes(bytes)} MB. ArchGit can map up to ${limits.maxRepoSizeMb} MB.` };
+    }
     const plan = planIngestion(tree.tree, {
       ignorePatterns: [],
       limits: { maxFilesAnalyzed: limits.maxFilesAnalyzed, maxFileSizeKb: limits.maxFileSizeKb },
@@ -86,7 +87,7 @@ export async function getPublicMap(
     const wanted = new Set(paths.filter((path) => isParseable(path) || RESOLVER_CONFIG.test(path)));
     const contents = await extractTarGz(await github.downloadTarball(repo.full_name, sha), {
       want: (path) => wanted.has(path),
-      maxUnpackedBytes: limits.maxRepoSizeMb * 1024 * 1024 * 4,
+      maxUnpackedBytes: archiveByteLimit(limits.maxRepoSizeMb),
       maxFileBytes: limits.maxFileSizeKb * 1024,
     });
 
