@@ -33,6 +33,13 @@ export function AnalyzePanel({
     startTransition(async () => {
       const outcome = await analyzeProject(projectId);
       setResult(outcome);
+      // A finished map is the point of analyzing, so show it straight away.
+      const architecturePath = `/projects/${projectId}/architecture`;
+      if (outcome.ok && outcome.architecture.ok) {
+        if (pathname === architecturePath) router.refresh();
+        else router.push(architecturePath);
+        return;
+      }
       router.replace(pathname, { scroll: false });
       router.refresh();
     });
