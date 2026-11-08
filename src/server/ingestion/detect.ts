@@ -293,6 +293,7 @@ const FRAMEWORK_RULES: Rule[] = [
   { name: "SvelteKit", category: "fullstack", dependency: /^@sveltejs\/kit$/ },
   { name: "Remix", category: "fullstack", dependency: /^@remix-run\// },
   { name: "Astro", category: "fullstack", dependency: /^astro$/ },
+  { name: "Streamlit", category: "fullstack", dependency: /^streamlit$/ },
   { name: "React", category: "frontend", dependency: /^react$/ },
   { name: "Vue", category: "frontend", dependency: /^vue$/ },
   { name: "Svelte", category: "frontend", dependency: /^svelte$/ },

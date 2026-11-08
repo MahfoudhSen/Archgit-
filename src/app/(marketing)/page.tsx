@@ -12,10 +12,10 @@ export default function LandingPage() {
         <Brand />
         <nav className="flex items-center gap-2">
           <Button variant="ghost" asChild>
-            <Link href="/login">Sign in</Link>
+            <Link href="/explore">Explore as a guest</Link>
           </Button>
           <Button asChild>
-            <Link href="/signup">Start Building Free</Link>
+            <Link href="/login">Sign in with GitHub</Link>
           </Button>
         </nav>
       </header>
@@ -23,18 +23,18 @@ export default function LandingPage() {
       <main className="mx-auto grid w-full max-w-6xl flex-1 items-center gap-12 px-4 py-16 sm:px-8 lg:grid-cols-2">
         <Reveal className="space-y-6" stagger={0.1}>
           <h1 data-reveal className="text-4xl font-semibold tracking-tight text-balance sm:text-5xl">
-            Build with AI. Understand what you built.
+            See how any codebase works.
           </h1>
           <p data-reveal className="text-muted-foreground max-w-xl text-lg text-pretty">
-            A visual development environment that turns your codebase into an interactive map so you can see how your
-            application actually works.
+            ArchGit turns a GitHub repository into an interactive map, so you can see how the parts of an application
+            connect.
           </p>
           <div data-reveal className="flex flex-wrap gap-3">
             <Button size="lg" asChild>
-              <Link href="/signup">Start Building Free</Link>
+              <Link href="/login">Sign in with GitHub</Link>
             </Button>
             <Button size="lg" variant="outline" asChild>
-              <a href="#how-it-works">See How It Works</a>
+              <Link href="/explore">Try it without an account</Link>
             </Button>
           </div>
         </Reveal>
@@ -46,9 +46,9 @@ export default function LandingPage() {
       <section id="how-it-works" className="mx-auto w-full max-w-6xl px-4 pb-24 sm:px-8">
         <Reveal as="ul" className="grid gap-4 sm:grid-cols-3" delay={0.6}>
           {[
-            ["Connect", "Bring a GitHub repository or start a new project."],
+            ["Connect", "Sign in with GitHub, or paste a link to any public repository."],
             ["See it", "Get an interactive map of your frontend, API, services and database."],
-            ["Understand it", "Click any part and ask why it exists, what it depends on and how to change it."],
+            ["Understand it", "Click any part to see its files and what it connects to, then keep notes as you learn."],
           ].map(([title, body], i) => (
             <li key={title} data-reveal className="bg-card rounded-xl border p-5">
               <p className="text-primary font-mono text-xs">0{i + 1}</p>

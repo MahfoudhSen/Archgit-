@@ -37,6 +37,7 @@ type ProjectRow = {
   last_analyzed_at: string | null;
   github_repo_full_name: string | null;
   ignore_patterns: string[];
+  is_external: boolean;
 } & Timestamps;
 
 type ConversationRow = {
@@ -141,6 +142,19 @@ type RepositoryFileRow = {
   sha: string;
   size_bytes: number;
   language: string | null;
+};
+
+type ProjectNoteRow = {
+  id: string;
+  project_id: string;
+  user_id: string;
+  file_name: string;
+  content: string;
+  pushed_sha: string | null;
+  pushed_content: string | null;
+  pushed_at: string | null;
+  created_at: string;
+  updated_at: string;
 };
 
 /** Insert type: columns with database defaults become optional. */
@@ -258,6 +272,24 @@ export type Database = {
             columns: ["snapshot_id"];
             isOneToOne: false;
             referencedRelation: "repository_snapshots";
+            referencedColumns: ["id"];
+          },
+        ]
+      >;
+      guest_map_requests: Table<{ id: number; visitor: string; created_at: string }, "visitor">;
+      public_repo_maps: Table<
+        { repo_full_name: string; branch: string; commit_sha: string; summary: string | null; architecture: Json; updated_at: string },
+        "repo_full_name" | "branch" | "commit_sha" | "architecture"
+      >;
+      project_notes: Table<
+        ProjectNoteRow,
+        "project_id" | "user_id" | "file_name",
+        [
+          {
+            foreignKeyName: "project_notes_project_id_fkey";
+            columns: ["project_id"];
+            isOneToOne: false;
+            referencedRelation: "projects";
             referencedColumns: ["id"];
           },
         ]

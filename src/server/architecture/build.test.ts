@@ -152,3 +152,65 @@ describe("buildArchitecture", () => {
     expect(build(files)).toEqual(build(files));
   });
 });
+
+describe("data connections and separate projects", () => {
+  const python = () => fw("Streamlit");
+
+  it("connects scripts that share saved files, and names the files", () => {
+    const a = build(
+      {
+        "requirements.txt": "streamlit",
+        "app.py": "import streamlit as st\nmodel = joblib.load('models/best.pkl')",
+        "src/train_model.py": "joblib.dump(m, '../models/best.pkl')",
+      },
+      python(),
+    );
+    expect(a.nodes.map((n) => [n.id, n.type]).sort()).toEqual([["page:app", "page"], ["script:train-model", "service"]]);
+    expect(a.edges).toEqual([
+      expect.objectContaining({ source: "script:train-model", target: "page:app", relationship: "shares-data", dataFiles: ["models/best.pkl"] }),
+    ]);
+  });
+
+  it("names Streamlit pages from their files", () => {
+    const a = build({ "requirements.txt": "", "pages/1_🌐_Community_Insights.py": "import streamlit as st" }, python());
+    expect(a.nodes[0]).toMatchObject({ name: "Community insights page", type: "page" });
+  });
+
+  it("makes no arrow when the shared file can't be read from the code", () => {
+    const a = build({ "requirements.txt": "", "a.py": "joblib.dump(m, f'{x}.pkl')", "b.py": "joblib.load(f'{x}.pkl')" }, python());
+    expect(a.edges).toEqual([]);
+  });
+
+  it("keeps separate projects apart, without their folder names leaking in", () => {
+    const a = build({
+      "Desktop/parking/requirements.txt": "",
+      "Desktop/parking/Home.py": "import streamlit",
+      "walkata/package.json": "{}",
+      "walkata/app/page.tsx": "export default function P() {}",
+    });
+    expect([...new Set(a.nodes.map((n) => n.project))].sort()).toEqual(["parking", "walkata"]);
+    expect(a.nodes.map((n) => n.id).sort()).toEqual(["parking/page:home", "walkata/page:home"]);
+    expect(a.nodes.some((n) => n.name.includes("Desktop"))).toBe(false);
+    expect(staticSummary(a, null)).toContain("2 separate projects");
+  });
+
+  it("keeps one project when the root has a manifest", () => {
+    const a = build({ "package.json": "{}", "apps/web/package.json": "{}", "apps/web/app/page.tsx": "", "apps/site/package.json": "{}", "apps/site/app/page.tsx": "" });
+    expect(a.nodes.every((n) => n.project === undefined)).toBe(true);
+  });
+
+  it("treats frontend and backend folders as one app", () => {
+    const a = build({ "frontend/package.json": "{}", "frontend/app/page.tsx": "", "backend/requirements.txt": "", "backend/services/users.py": "" });
+    expect(a.nodes.every((n) => n.project === undefined)).toBe(true);
+  });
+
+  it("merges projects that import each other", () => {
+    const a = build({
+      "one/package.json": "{}",
+      "one/app/page.tsx": 'import x from "../../two/lib/x";',
+      "two/package.json": "{}",
+      "two/lib/x.ts": "export default 1",
+    });
+    expect(a.nodes.every((n) => n.project === undefined)).toBe(true);
+  });
+});

@@ -4,7 +4,7 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
- * Vilopran design tokens (shadcn/ui conventions). Dark is the default theme:
+ * ArchGit design tokens (shadcn/ui conventions). Dark is the default theme:
  * technical and calm, with one cool accent. The architecture map is meant to
  * carry the visual excitement, so the chrome stays quiet.
  */
@@ -153,3 +153,16 @@
     transition: none;
   }
 }
+
+/* Rendered Markdown in the notes preview. */
+.vp-markdown > * + * { margin-top: 0.75em; }
+.vp-markdown h1 { font-size: 1.5em; font-weight: 600; }
+.vp-markdown h2 { font-size: 1.25em; font-weight: 600; }
+.vp-markdown h3 { font-size: 1.1em; font-weight: 600; }
+.vp-markdown ul { list-style: disc; padding-left: 1.5em; }
+.vp-markdown ol { list-style: decimal; padding-left: 1.5em; }
+.vp-markdown a { color: var(--primary); text-decoration: underline; }
+.vp-markdown code { font-family: var(--font-geist-mono), monospace; font-size: 0.9em; background: var(--muted); border-radius: 0.25rem; padding: 0.1em 0.3em; }
+.vp-markdown pre { background: var(--muted); border-radius: 0.5rem; overflow-x: auto; padding: 0.75em; }
+.vp-markdown pre code { background: none; padding: 0; }
+.vp-markdown blockquote { border-left: 3px solid var(--border); color: var(--muted-foreground); padding-left: 0.75em; }

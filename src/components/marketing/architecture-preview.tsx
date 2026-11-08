@@ -24,7 +24,7 @@ const SELECTED = 3;
 
 /**
  * Example architecture map on the landing page. It assembles itself layer by
- * layer, the way Vilopran builds a map from a repository, then highlights the
+ * layer, the way ArchGit builds a map from a repository, then highlights the
  * component a student would click.
  */
 export function ArchitecturePreview() {

@@ -78,6 +78,9 @@ insert into public.repository_snapshots (id, project_id, user_id, repo_full_name
 insert into public.repository_files (snapshot_id, project_id, path, sha, size_bytes) values
   ('bbbbbbbb-3333-0000-0000-000000000002', 'bbbbbbbb-1111-0000-0000-000000000002', 'src/index.ts', 'abc', 10);
 
+insert into public.project_notes (id, project_id, user_id, file_name, content) values
+  ('bbbbbbbb-4444-0000-0000-000000000002', 'bbbbbbbb-1111-0000-0000-000000000002', 'bbbbbbbb-0000-0000-0000-000000000002', 'b-note.md', 'private');
+
 -- Profile trigger
 select tests.expect_count($q$select 1 from public.profiles where display_name = 'User A' and plan = 'free'$q$, 1, 'signup trigger creates a free profile from full_name');
 select tests.expect_count($q$select 1 from public.profiles where display_name = 'User B'$q$, 1, 'signup trigger falls back to name');
@@ -131,6 +134,24 @@ select tests.expect_affected($q$update public.projects set name = 'Renamed', ign
 
 select tests.expect_error($q$insert into public.projects (user_id, name, github_repo_full_name) values ('aaaaaaaa-0000-0000-0000-000000000001', 'x', 'someone/else')$q$, 'A cannot create a project pre-linked to a repo');
 
+select tests.expect_error($q$update public.projects set is_external = true where id = 'aaaaaaaa-1111-0000-0000-000000000001'$q$, 'A cannot mark a project external directly');
+select tests.expect_error($q$insert into public.projects (user_id, name, is_external) values ('aaaaaaaa-0000-0000-0000-000000000001', 'x', true)$q$, 'A cannot create a project marked external directly');
+
+-- Guest map cache: server only
+select tests.expect_error('select 1 from public.public_repo_maps', 'A cannot read the guest map cache');
+select tests.expect_error($q$insert into public.public_repo_maps (repo_full_name, branch, commit_sha, architecture) values ('a/b', 'main', 'x', '{}')$q$, 'A cannot poison the guest map cache');
+
+select tests.expect_error('select 1 from public.guest_map_requests', 'A cannot read guest request history');
+select tests.expect_error($q$insert into public.guest_map_requests (visitor) values ('x')$q$, 'A cannot write guest request history');
+
+-- Notes
+select tests.expect_count('select 1 from public.project_notes', 0, 'A cannot read B''s notes');
+select tests.expect_affected($q$update public.project_notes set content = 'hacked' where id = 'bbbbbbbb-4444-0000-0000-000000000002'$q$, 0, 'A cannot edit B''s note');
+select tests.expect_affected($q$delete from public.project_notes where id = 'bbbbbbbb-4444-0000-0000-000000000002'$q$, 0, 'A cannot delete B''s note');
+select tests.expect_error($q$insert into public.project_notes (project_id, user_id, file_name) values ('bbbbbbbb-1111-0000-0000-000000000002', 'aaaaaaaa-0000-0000-0000-000000000001', 'x.md')$q$, 'A cannot add a note to B''s project');
+select tests.expect_error($q$insert into public.project_notes (project_id, user_id, file_name) values ('aaaaaaaa-1111-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001', '../evil.md')$q$, 'A note file name cannot leave the notes folder');
+select tests.expect_affected($q$insert into public.project_notes (project_id, user_id, file_name) values ('aaaaaaaa-1111-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001', 'mine.md')$q$, 1, 'A can add a note to their project');
+
 -- Happy path for A's own data
 select tests.expect_affected($q$insert into public.projects (user_id, name) values ('aaaaaaaa-0000-0000-0000-000000000001', 'A second project')$q$, 1, 'A can create their own project');
 select tests.expect_affected($q$insert into public.conversations (project_id, user_id) values ('aaaaaaaa-1111-0000-0000-000000000001', 'aaaaaaaa-0000-0000-0000-000000000001')$q$, 1, 'A can open a conversation in their project');
@@ -145,6 +166,8 @@ select set_config('request.jwt.claim.sub', '', false);
 select tests.expect_count('select 1 from public.projects', 0, 'anon sees no projects');
 select tests.expect_count('select 1 from public.profiles', 0, 'anon sees no profiles');
 select tests.expect_count('select 1 from public.messages', 0, 'anon sees no messages');
+select tests.expect_count('select 1 from public.project_notes', 0, 'anon sees no notes');
+select tests.expect_error('select 1 from public.public_repo_maps', 'anon cannot read the guest map cache directly');
 select tests.expect_error($q$insert into public.projects (user_id, name) values ('aaaaaaaa-0000-0000-0000-000000000001', 'anon')$q$, 'anon cannot create projects');
 
 reset role;
