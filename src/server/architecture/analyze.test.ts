@@ -73,8 +73,7 @@ const generate = vi.fn(async (_request: { messages: { content: string }[] }) => 
   finishReason: "complete" as const,
 }));
 vi.mock("@/server/ai", () => ({
-  isAIConfigured: () => aiConfigured,
-  getAIProvider: () => ({ generate }),
+  siteMapModel: () => (aiConfigured ? { generate } : null),
 }));
 
 const { analyzeArchitecture } = await import("./analyze");

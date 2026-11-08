@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getAIProvider, isAIConfigured } from "@/server/ai";
+import { siteMapModel } from "@/server/ai";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { ExternalLink, TriangleAlert } from "lucide-react";
@@ -35,7 +35,7 @@ export default async function ExploreRepoPage({ params, searchParams }: Props) {
           github: guestGitHubClient(),
           cache: databaseMapCache,
           allowNewAnalysis: () => allowGuestAnalysis(visitor),
-          ai: isAIConfigured() ? getAIProvider() : null,
+          ai: siteMapModel(),
         },
       )
     : ({ ok: false, error: "That isn't a GitHub repository link." } as const);
@@ -69,10 +69,13 @@ export default async function ExploreRepoPage({ params, searchParams }: Props) {
         </a>
       </div>
       {map.summary ? <p className="text-muted-foreground max-w-3xl text-sm">{map.summary}</p> : null}
-      <DetailedMapPanel
-        target={{ kind: "guest", repo: map.repo, branch: typeof query.branch === "string" ? query.branch : null }}
-        isDetailed={map.architecture.source === "ai"}
-      />
+      {/* When the site pays for detailed maps, visitors don't need their own key. */}
+      {siteMapModel() && map.architecture.source === "ai" ? null : (
+        <DetailedMapPanel
+          target={{ kind: "guest", repo: map.repo, branch: typeof query.branch === "string" ? query.branch : null }}
+          isDetailed={map.architecture.source === "ai"}
+        />
+      )}
       <ArchitectureMap projectId={`guest:${map.repo}`} architecture={map.architecture} fileUrlBase={commit ? `${map.repoUrl}/blob/${commit}/` : null} />
     </>
   );
