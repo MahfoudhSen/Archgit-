@@ -59,6 +59,10 @@ const nodeSchema = z.object({
   project: z.string().optional(),
   /** The subsystem this part belongs to, on detailed (AI) maps. */
   group: z.string().max(60).optional(),
+  /** What the code shows this part offers: endpoints it serves, or the functions other parts use. */
+  highlights: z.array(z.string().max(80)).max(12).optional(),
+  /** A short line shown on the box in place of the file count, e.g. "42 entries". */
+  detail: z.string().max(40).optional(),
 });
 
 const edgeSchema = z.object({
@@ -70,6 +74,8 @@ const edgeSchema = z.object({
   weight: z.number().int().positive().default(1),
   /** The files behind a "shares-data" connection. */
   dataFiles: z.array(z.string()).optional(),
+  /** The names one side takes from the other in the code, e.g. ["signIn", "getUser"]. */
+  symbols: z.array(z.string().max(80)).max(8).optional(),
   /** A short verb for this specific connection, on detailed (AI) maps. */
   label: z.string().max(40).optional(),
   /** The file where this connection can be seen in the code. */
@@ -78,8 +84,12 @@ const edgeSchema = z.object({
   inferred: z.boolean().optional(),
 });
 
+/** Bumped when maps gain detail, so saved guest maps are made again. */
+export const MAP_REVISION = 2;
+
 export const architectureSchema = z.object({
   version: z.literal(1),
+  revision: z.number().int().optional(),
   generatedAt: z.string(),
   commitSha: z.string().nullable(),
   snapshotId: z.string().nullable(),
@@ -137,3 +147,12 @@ export const RELATIONSHIP_LABELS: Record<Relationship, string> = {
   imports: "depends on",
   "shares-data": "passes data to",
 };
+
+/** How a connection reads on the map: "calls signIn +2", or its own label. */
+export function edgeText(edge: Pick<ArchitectureEdge, "relationship" | "label" | "symbols">): string {
+  if (edge.label) return edge.label;
+  const verb = RELATIONSHIP_LABELS[edge.relationship];
+  const [first, ...rest] = edge.symbols ?? [];
+  if (!first) return verb;
+  return `${verb} ${first}${rest.length ? ` +${rest.length}` : ""}`;
+}

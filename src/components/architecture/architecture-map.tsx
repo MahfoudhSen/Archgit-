@@ -23,7 +23,7 @@ import { gsap, MOTION_OK, useGSAP } from "@/components/motion/gsap";
 import { edgesToDraw, focusedNode } from "@/lib/architecture/edge-visibility";
 import { layoutArchitecture, NODE_WIDTH } from "@/lib/architecture/layout";
 import { recallMap, rememberMap } from "@/lib/architecture/map-memory";
-import { type Architecture, LAYERS, type LayerId, RELATIONSHIP_LABELS } from "@/lib/architecture/types";
+import { type Architecture, edgeText, LAYERS, type LayerId, RELATIONSHIP_LABELS } from "@/lib/architecture/types";
 import { cn } from "@/lib/utils";
 import { type ArchFlowNode, ArchNode, LAYER_COLORS, type LaneFlowNode, LaneNode, nodeHeight } from "./arch-node";
 import { Inspector } from "./inspector";
@@ -205,7 +205,7 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
               active && showLabels
                 ? isData
                   ? dataLabel(edge.dataFiles)
-                  : (edge.label ?? RELATIONSHIP_LABELS[edge.relationship])
+                  : edgeText(edge)
                 : undefined,
             labelStyle: { fill: "var(--foreground)", fontSize: 11 },
             labelBgStyle: { fill: "var(--card)" },

@@ -8,6 +8,7 @@ import {
   type ArchitectureNode,
   LAYERS,
   type LayerId,
+  MAP_REVISION,
   NODE_TYPES,
   type NodeType,
   RELATIONSHIPS,
@@ -333,6 +334,7 @@ export function toArchitecture(
     summary: clip(plan.summary, 1200),
     architecture: {
       version: 1,
+      revision: MAP_REVISION,
       generatedAt: (context.now ?? new Date()).toISOString(),
       commitSha: context.commitSha,
       snapshotId: context.snapshotId,
