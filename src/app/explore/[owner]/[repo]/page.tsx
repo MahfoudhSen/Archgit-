@@ -7,15 +7,11 @@ import { ArchitectureMap } from "@/components/architecture/architecture-map";
 import { RememberCodebase } from "@/components/explore/recent-codebases";
 import { Button } from "@/components/ui/button";
 import { parseRepoLink } from "@/lib/github-link";
+import { allowGuestAnalysis, clientIp } from "@/server/explore/guest-limit";
 import { databaseMapCache, getPublicMap, guestGitHubClient } from "@/server/explore/public-map";
-import { createRateLimiter } from "@/server/explore/rate-limit";
 
 export const maxDuration = 300;
 
-const HOUR = 60 * 60 * 1000;
-// New analyses cost server time and GitHub requests; unchanged commits are free.
-const perVisitor = createRateLimiter(10, HOUR);
-const overall = createRateLimiter(200, HOUR);
 
 type Props = { params: Promise<{ owner: string; repo: string }>; searchParams: Promise<{ branch?: string | string[] }> };
 
@@ -27,12 +23,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function ExploreRepoPage({ params, searchParams }: Props) {
   const [{ owner, repo }, query, requestHeaders] = await Promise.all([params, searchParams, headers()]);
   const parsed = parseRepoLink(`${owner}/${repo}`);
-  const visitor = requestHeaders.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  const visitor = clientIp(requestHeaders);
 
   const map = parsed
     ? await getPublicMap(
         { fullName: parsed.fullName, branch: typeof query.branch === "string" ? query.branch : null },
-        { github: guestGitHubClient(), cache: databaseMapCache, allowNewAnalysis: () => perVisitor(visitor) && overall("all") },
+        { github: guestGitHubClient(), cache: databaseMapCache, allowNewAnalysis: () => allowGuestAnalysis(visitor) },
       )
     : ({ ok: false, error: "That isn't a GitHub repository link." } as const);
 

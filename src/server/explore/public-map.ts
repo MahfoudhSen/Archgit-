@@ -33,7 +33,7 @@ const NOT_FOUND = "Couldn't find that public repository or branch. Guests can on
  */
 export async function getPublicMap(
   link: RepoLink,
-  deps: { github: Pick<GitHubClient, "getRepo" | "getBranch" | "getTree" | "getFileText" | "downloadTarball">; cache: MapCache; allowNewAnalysis: () => boolean },
+  deps: { github: Pick<GitHubClient, "getRepo" | "getBranch" | "getTree" | "getFileText" | "downloadTarball">; cache: MapCache; allowNewAnalysis: () => boolean | Promise<boolean> },
 ): Promise<PublicMapResult> {
   const { github, cache } = deps;
   const limits = limitsFor("free");
@@ -63,7 +63,7 @@ export async function getPublicMap(
       if (architecture) return result(architecture, cached.summary ?? "");
     }
 
-    if (!deps.allowNewAnalysis()) {
+    if (!(await deps.allowNewAnalysis())) {
       return { ok: false, error: "You've mapped a lot of codebases recently. Wait a while, or sign in with GitHub to keep going." };
     }
 

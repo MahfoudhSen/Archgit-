@@ -141,6 +141,9 @@ select tests.expect_error($q$insert into public.projects (user_id, name, is_exte
 select tests.expect_error('select 1 from public.public_repo_maps', 'A cannot read the guest map cache');
 select tests.expect_error($q$insert into public.public_repo_maps (repo_full_name, branch, commit_sha, architecture) values ('a/b', 'main', 'x', '{}')$q$, 'A cannot poison the guest map cache');
 
+select tests.expect_error('select 1 from public.guest_map_requests', 'A cannot read guest request history');
+select tests.expect_error($q$insert into public.guest_map_requests (visitor) values ('x')$q$, 'A cannot write guest request history');
+
 -- Notes
 select tests.expect_count('select 1 from public.project_notes', 0, 'A cannot read B''s notes');
 select tests.expect_affected($q$update public.project_notes set content = 'hacked' where id = 'bbbbbbbb-4444-0000-0000-000000000002'$q$, 0, 'A cannot edit B''s note');
