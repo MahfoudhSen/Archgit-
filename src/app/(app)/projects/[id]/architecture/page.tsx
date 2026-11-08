@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { GitCommitHorizontal, Sparkles, Workflow } from "lucide-react";
 
+import { DetailedMapPanel } from "@/components/ai/detailed-map-panel";
 import { ArchitectureMap } from "@/components/architecture/architecture-map";
 import { EmptyState } from "@/components/app/empty-state";
 import { AnalyzePanel } from "@/components/project/analyze-panel";
@@ -83,6 +84,7 @@ export default async function ProjectArchitecturePage({ params }: PageProps<"/pr
           </Link>
         </p>
       </div>
+      <DetailedMapPanel target={{ kind: "project", projectId: project.id }} isDetailed={architecture.source === "ai"} />
       <ArchitectureMap projectId={project.id} architecture={architecture} fileUrlBase={fileUrlBase} />
     </div>
   );

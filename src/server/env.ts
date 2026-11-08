@@ -13,6 +13,8 @@ const serverEnvSchema = z.object({
   AI_PROVIDER: z.enum(["anthropic"]).default("anthropic"),
   AI_PROVIDER_KEY: z.string().min(1).optional(),
   AI_MODEL: z.string().optional(),
+  /** Model for visitors who bring their own OpenAI key (default gpt-6-luna). */
+  OPENAI_MODEL: z.string().optional(),
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;

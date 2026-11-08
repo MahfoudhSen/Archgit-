@@ -114,6 +114,15 @@ describe("getPublicMap", () => {
     expect(ai.generate.mock.calls[0]![0].messages[0].content).toContain("<readme");
   });
 
+  it("shows problems with a visitor's own key instead of hiding them", async () => {
+    const { github, cache } = setup();
+    const { OpenAIKeyError } = await import("@/server/ai/openai");
+    const ai = { generate: vi.fn().mockRejectedValue(new OpenAIKeyError("OpenAI didn't accept that key.")) };
+    const result = await getPublicMap(link, { github: github as never, cache, allowNewAnalysis: () => true, ai, aiRequired: true });
+    expect(result).toEqual({ ok: false, error: "OpenAI didn't accept that key." });
+    expect(cache.put).not.toHaveBeenCalled();
+  });
+
   it("stops new work over the allowance", async () => {
     const { github, cache } = setup();
     const result = await getPublicMap(link, { github: github as never, cache, allowNewAnalysis: () => false });

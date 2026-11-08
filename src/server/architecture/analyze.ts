@@ -11,7 +11,8 @@ import type { PlannedFile } from "@/server/ingestion/plan";
 import { limitsFor } from "@/server/plans";
 import { getMonthlyUsage } from "@/server/usage";
 import { archiveByteLimit } from "@/server/ingestion/checkout-size";
-import { readmePathIn } from "./ai-map";
+import { OpenAIKeyError } from "@/server/ai/openai";
+import { type MapModel, readmePathIn } from "./ai-map";
 import { WORKFLOW_PATH } from "./docs-map";
 import { buildArchitecture, staticSummary } from "./build";
 import { detailedMap } from "./detailed";
@@ -80,6 +81,8 @@ export async function analyzeArchitecture(input: {
   frameworks: DetectedFramework[];
   languages: string[];
   stack: string | null;
+  /** The person's own AI key, used for this map only. Billed to them, so it skips the monthly AI limit. */
+  ownModel?: MapModel;
 }): Promise<ArchitectureOutcome> {
   const limits = limitsFor(input.plan);
   const readmePath = readmePathIn(input.files.map((f) => f.path));
@@ -113,7 +116,32 @@ export async function analyzeArchitecture(input: {
   let aiNote: string | null = null;
 
   const admin = createAdminClient();
-  if (isAIConfigured()) {
+  if (input.ownModel) {
+    try {
+      const detailed = await detailedMap(
+        input.ownModel,
+        {
+          paths: input.files.map((f) => f.path),
+          contents,
+          readmePath,
+          staticMap: architecture,
+          stack: input.stack,
+          commitSha: input.commitSha,
+          snapshotId: input.snapshotId,
+        },
+        { rethrow: true },
+      );
+      if (detailed) {
+        architecture = detailed.architecture;
+        if (detailed.summary) summary = detailed.summary;
+      }
+    } catch (error) {
+      aiNote =
+        error instanceof OpenAIKeyError
+          ? `${error.message} This map comes from code analysis for now.`
+          : "The AI's answer didn't match your code well enough to draw, so this map comes from code analysis. Try again.";
+    }
+  } else if (isAIConfigured()) {
     // Analysis counts as one AI action against the monthly plan limit (spec 32, 36).
     const usage = await getMonthlyUsage(admin, input.userId, input.plan);
     if (usage.limit !== null && usage.used >= usage.limit) {
