@@ -3,7 +3,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Json } from "@/lib/supabase/database.types";
 import type { Architecture } from "@/lib/architecture/types";
-import { getAIProvider, isAIConfigured } from "@/server/ai";
+import { siteMapModel } from "@/server/ai";
 import { GitHubError } from "@/server/github/client";
 import { githubClientFor } from "@/server/github/connection";
 import type { DetectedFramework } from "@/server/ingestion/detect";
@@ -141,13 +141,13 @@ export async function analyzeArchitecture(input: {
           ? `${error.message} This map comes from code analysis for now.`
           : "The AI's answer didn't match your code well enough to draw, so this map comes from code analysis. Try again.";
     }
-  } else if (isAIConfigured()) {
+  } else if (siteMapModel()) {
     // Analysis counts as one AI action against the monthly plan limit (spec 32, 36).
     const usage = await getMonthlyUsage(admin, input.userId, input.plan);
     if (usage.limit !== null && usage.used >= usage.limit) {
       aiNote = "You've used this month's AI actions, so descriptions come from code analysis only.";
     } else {
-      const detailed = await detailedMap(getAIProvider(), {
+      const detailed = await detailedMap(siteMapModel()!, {
         paths: input.files.map((f) => f.path),
         contents,
         readmePath,

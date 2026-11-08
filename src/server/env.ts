@@ -13,7 +13,12 @@ const serverEnvSchema = z.object({
   AI_PROVIDER: z.enum(["anthropic"]).default("anthropic"),
   AI_PROVIDER_KEY: z.string().min(1).optional(),
   AI_MODEL: z.string().optional(),
-  /** Model for visitors who bring their own OpenAI key (default gpt-6-luna). */
+  /**
+   * Optional: the site owner's OpenAI key. When set, every new map is detailed
+   * automatically and billed to this key; visitors don't need their own.
+   */
+  OPENAI_API_KEY: z.string().min(1).optional(),
+  /** OpenAI model for detailed maps (default gpt-6-luna). */
   OPENAI_MODEL: z.string().optional(),
 });
 
