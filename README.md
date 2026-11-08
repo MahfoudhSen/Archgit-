@@ -165,5 +165,15 @@ first deploy.
 5. **Domain.** In Vercel, add `archgit.com` and `www.archgit.com` under
    Settings > Domains, then add the DNS records Vercel shows at your registrar.
 
+**Detailed maps (optional, costs money).** Set `AI_PROVIDER_KEY` to an
+Anthropic API key and every new map, for signed-in users and guests, is planned
+by AI from the file tree, README and a sample of code: more parts, subsystem
+groups and labeled arrows. ArchGit checks every path and connection against the
+repository and drops what doesn't match; connections the code doesn't show are
+drawn dashed as "implied". Set `AI_MODEL=claude-sonnet-5-5` for lower cost, and
+set a monthly spend limit in the Anthropic Console. Maps are cached per commit,
+so the same commit is never paid for twice. Without a key, maps come from code
+analysis alone.
+
 Analysis pages run for up to 5 minutes, which fits Vercel's Hobby and Pro
 limits. Hobby is for non-commercial use only, so switch to Pro before charging.

@@ -4,7 +4,6 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import type { Json } from "@/lib/supabase/database.types";
 import type { Architecture } from "@/lib/architecture/types";
 import { getAIProvider, isAIConfigured } from "@/server/ai";
-import type { ArchitectureBrief } from "@/server/ai/provider";
 import { GitHubError } from "@/server/github/client";
 import { githubClientFor } from "@/server/github/connection";
 import type { DetectedFramework } from "@/server/ingestion/detect";
@@ -12,7 +11,9 @@ import type { PlannedFile } from "@/server/ingestion/plan";
 import { limitsFor } from "@/server/plans";
 import { getMonthlyUsage } from "@/server/usage";
 import { archiveByteLimit } from "@/server/ingestion/checkout-size";
+import { readmePathIn } from "./ai-map";
 import { buildArchitecture, staticSummary } from "./build";
+import { detailedMap } from "./detailed";
 import { isParseable } from "./imports";
 import { redactSecrets } from "./redact";
 import { extractTarGz, TarLimitError } from "./tar";
@@ -22,7 +23,6 @@ export type ArchitectureOutcome =
   | { ok: false; error: string };
 
 const RESOLVER_CONFIG = /(^|\/)((tsconfig|jsconfig)(\.[\w-]+)?\.json|go\.mod)$/;
-const AI_TIMEOUT_MS = 90_000;
 const EXCERPT_LINES = 60;
 const EXCERPT_CHARS = 2_500;
 const EXCERPTS_TOTAL_CHARS = 40_000;
@@ -81,7 +81,10 @@ export async function analyzeArchitecture(input: {
   stack: string | null;
 }): Promise<ArchitectureOutcome> {
   const limits = limitsFor(input.plan);
-  const wanted = new Set(input.files.map((f) => f.path).filter((path) => isParseable(path) || RESOLVER_CONFIG.test(path)));
+  const readmePath = readmePathIn(input.files.map((f) => f.path));
+  const wanted = new Set(
+    input.files.map((f) => f.path).filter((path) => isParseable(path) || RESOLVER_CONFIG.test(path) || path === readmePath),
+  );
 
   let contents: Map<string, string>;
   try {
@@ -109,34 +112,34 @@ export async function analyzeArchitecture(input: {
   let aiNote: string | null = null;
 
   const admin = createAdminClient();
-  if (architecture.nodes.length > 0 && isAIConfigured()) {
+  if (isAIConfigured()) {
     // Analysis counts as one AI action against the monthly plan limit (spec 32, 36).
     const usage = await getMonthlyUsage(admin, input.userId, input.plan);
     if (usage.limit !== null && usage.used >= usage.limit) {
       aiNote = "You've used this month's AI actions, so descriptions come from code analysis only.";
     } else {
-      const brief: ArchitectureBrief = {
+      const detailed = await detailedMap(getAIProvider(), {
+        paths: input.files.map((f) => f.path),
+        contents,
+        readmePath,
+        staticMap: architecture,
         stack: input.stack,
-        languages: input.languages,
-        nodes: architecture.nodes.map((n) => ({ id: n.id, name: n.name, type: n.type, layer: n.layer, files: n.files.slice(0, 25) })),
-        edges: architecture.edges.map((e) => ({ source: e.source, target: e.target, relationship: e.relationship })),
-        excerpts: selectExcerpts(architecture, contents),
-      };
-      try {
-        const narration = await getAIProvider().analyzeRepository(brief, { signal: AbortSignal.timeout(AI_TIMEOUT_MS) });
-        architecture = applyNarration(architecture, narration);
-        if (narration.summary) summary = narration.summary;
+        commitSha: input.commitSha,
+        snapshotId: input.snapshotId,
+      });
+      if (detailed) {
+        architecture = detailed.architecture;
+        if (detailed.summary) summary = detailed.summary;
         await admin.from("ai_usage_events").insert({
           user_id: input.userId,
           project_id: input.projectId,
           request_type: "architecture_analysis",
-          model: narration.model,
-          tokens_input: narration.usage.inputTokens,
-          tokens_output: narration.usage.outputTokens,
+          model: detailed.model,
+          tokens_input: detailed.usage.inputTokens,
+          tokens_output: detailed.usage.outputTokens,
         });
-      } catch (error) {
-        console.error("Architecture: AI descriptions failed", { projectId: input.projectId, error });
-        aiNote = "AI descriptions weren't available this time, so the map uses code analysis only.";
+      } else {
+        aiNote = "The detailed map wasn't available this time, so this map comes from code analysis only.";
       }
     }
   }

@@ -58,6 +58,7 @@ export function Inspector({
         <div className="min-w-0 flex-1">
           <h2 className="text-base leading-6 font-semibold">{node.name}</h2>
           <p className="text-muted-foreground text-xs">
+            {node.group ? `${node.group} · ` : ""}
             {NODE_TYPE_LABELS[node.type]} · {layer?.name}
           </p>
         </div>
@@ -134,7 +135,7 @@ export function Inspector({
           <Connections
             title="Used by"
             icon={<ArrowUpLeft className="size-3.5" />}
-            items={usedBy.map((e) => ({ id: e.source, label: `${RELATIONSHIP_LABELS[e.relationship]} this` }))}
+            items={usedBy.map((e) => ({ id: e.source, label: `${e.label ?? RELATIONSHIP_LABELS[e.relationship]} this${e.inferred ? " (implied)" : ""}` }))}
             byId={byId}
             onSelect={onSelect}
             empty="Nothing in the app uses this directly."
@@ -144,7 +145,7 @@ export function Inspector({
           <Connections
             title="Depends on"
             icon={<ArrowDownRight className="size-3.5" />}
-            items={dependsOn.map((e) => ({ id: e.target, label: RELATIONSHIP_LABELS[e.relationship] }))}
+            items={dependsOn.map((e) => ({ id: e.target, label: `${e.label ?? RELATIONSHIP_LABELS[e.relationship]}${e.inferred ? " (implied)" : ""}` }))}
             byId={byId}
             onSelect={onSelect}
             empty="This doesn't depend on other parts of the app."
