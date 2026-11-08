@@ -110,6 +110,7 @@ describe("analyzeArchitecture", () => {
     expect(outcome.architecture.source).toBe("ai");
     expect(outcome.architecture.nodes.find((n) => n.id === "auth-helper")).toMatchObject({ group: "Sign-in", files: ["src/lib/auth.ts"] });
     expect(outcome.architecture.edges.map((e) => e.label)).toEqual(["signs in via", "authenticates"]);
+    expect(outcome.architecture.generation).toEqual({ model: "claude-test", inputTokens: 100, outputTokens: 20, costUsd: null, paidBy: "site" });
 
     const sent = generate.mock.calls[0]![0].messages[0]!.content;
     expect(sent).toContain("src/lib/auth.ts");

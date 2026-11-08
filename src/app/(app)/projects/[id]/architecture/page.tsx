@@ -3,6 +3,7 @@ import Link from "next/link";
 import { GitCommitHorizontal, Sparkles, Workflow } from "lucide-react";
 
 import { DetailedMapPanel } from "@/components/ai/detailed-map-panel";
+import { MapCost } from "@/components/ai/map-cost";
 import { siteMapModel } from "@/server/ai";
 import { ArchitectureMap } from "@/components/architecture/architecture-map";
 import { EmptyState } from "@/components/app/empty-state";
@@ -85,6 +86,7 @@ export default async function ProjectArchitecturePage({ params }: PageProps<"/pr
           </Link>
         </p>
       </div>
+      <MapCost architecture={architecture} />
       {siteMapModel() && architecture.source === "ai" ? null : (
         <DetailedMapPanel target={{ kind: "project", projectId: project.id }} isDetailed={architecture.source === "ai"} />
       )}

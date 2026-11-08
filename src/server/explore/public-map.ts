@@ -121,7 +121,7 @@ export async function getPublicMap(
         stack: stackSummary(frameworks),
         commitSha: sha,
         snapshotId: null,
-      }, { rethrow: deps.aiRequired });
+      }, { rethrow: deps.aiRequired, paidBy: deps.aiRequired ? "visitor" : "site" });
       if (detailed) ({ architecture, summary } = detailed);
     }
     await cache.put(cacheKey, branchName, sha, architecture, summary).catch((error) => console.error("Public map cache write failed", error));

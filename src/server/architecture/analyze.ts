@@ -129,7 +129,7 @@ export async function analyzeArchitecture(input: {
           commitSha: input.commitSha,
           snapshotId: input.snapshotId,
         },
-        { rethrow: true },
+        { rethrow: true, paidBy: "visitor" },
       );
       if (detailed) {
         architecture = detailed.architecture;

@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Architecture } from "@/lib/architecture/types";
 import type { TokenUsage } from "@/server/ai/provider";
+import { mapCostUsd } from "@/lib/ai-pricing";
 import { generateAiMap, type MapModel } from "./ai-map";
 
 /** Long enough for a careful plan, short enough to stay inside a 5-minute request. */
@@ -23,13 +24,13 @@ export async function detailedMap(
     commitSha: string | null;
     snapshotId: string | null;
   },
-  options: { rethrow?: boolean } = {},
+  options: { rethrow?: boolean; paidBy?: "visitor" | "site" } = {},
 ): Promise<{ architecture: Architecture; summary: string; model: string; usage: TokenUsage } | null> {
   const readmeText = input.readmePath ? input.contents.get(input.readmePath) : undefined;
   // The README is context for the model, not code to show as a source file.
   const contents = new Map([...input.contents].filter(([path]) => path !== input.readmePath));
   try {
-    return await generateAiMap(
+    const result = await generateAiMap(
       provider,
       {
         paths: input.paths,
@@ -42,6 +43,14 @@ export async function detailedMap(
       },
       { signal: AbortSignal.timeout(AI_MAP_TIMEOUT_MS) },
     );
+    result.architecture.generation = {
+      model: result.model.slice(0, 80),
+      inputTokens: result.usage.inputTokens,
+      outputTokens: result.usage.outputTokens,
+      costUsd: mapCostUsd(result.model, result.usage),
+      paidBy: options.paidBy ?? "site",
+    };
+    return result;
   } catch (error) {
     if (options.rethrow) throw error;
     console.error("Detailed map failed; showing the code-analysis map", error);

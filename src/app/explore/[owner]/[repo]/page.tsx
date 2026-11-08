@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ExternalLink, TriangleAlert } from "lucide-react";
 
 import { DetailedMapPanel } from "@/components/ai/detailed-map-panel";
+import { MapCost } from "@/components/ai/map-cost";
 import { ArchitectureMap } from "@/components/architecture/architecture-map";
 import { RememberCodebase } from "@/components/explore/recent-codebases";
 import { Button } from "@/components/ui/button";
@@ -69,6 +70,7 @@ export default async function ExploreRepoPage({ params, searchParams }: Props) {
         </a>
       </div>
       {map.summary ? <p className="text-muted-foreground max-w-3xl text-sm">{map.summary}</p> : null}
+      <MapCost architecture={map.architecture} />
       {/* When the site pays for detailed maps, visitors don't need their own key. */}
       {siteMapModel() && map.architecture.source === "ai" ? null : (
         <DetailedMapPanel
