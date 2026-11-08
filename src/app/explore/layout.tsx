@@ -4,7 +4,11 @@ import Link from "next/link";
 import { Brand, GitHubIcon } from "@/components/brand";
 import { Button } from "@/components/ui/button";
 
-export const metadata: Metadata = { title: "Explore", robots: { index: false, follow: false } };
+export const metadata: Metadata = {
+  title: "Explore any GitHub repository",
+  description: "Paste a link to a public GitHub repository and get its architecture map. No account needed.",
+  alternates: { canonical: "/explore" },
+};
 
 /** The whole guest experience: mapping codebases, with no account and no settings. */
 export default function ExploreLayout({ children }: { children: React.ReactNode }) {

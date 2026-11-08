@@ -17,7 +17,8 @@ type Props = { params: Promise<{ owner: string; repo: string }>; searchParams: P
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { owner, repo } = await params;
-  return { title: `${owner}/${repo}` };
+  // Maps are made on request, so they stay out of search results.
+  return { title: `${owner}/${repo}`, robots: { index: false, follow: false } };
 }
 
 export default async function ExploreRepoPage({ params, searchParams }: Props) {
