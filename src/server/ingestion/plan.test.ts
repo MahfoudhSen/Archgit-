@@ -46,4 +46,14 @@ describe("planIngestion", () => {
     expect(supportRank("src/app.test.ts")).toBe(1);
     expect(supportRank("src/latest.ts")).toBe(0);
   });
+
+  it("reads code before thousands of data files", () => {
+    const tree = [
+      ...Array.from({ length: 30 }, (_, i) => ({ path: `Data/ranking-${i}.csv`, mode: "100644", type: "blob", sha: `d${i}`, size: 10 }) as GitHubTreeEntry),
+      { path: "source/process.py", mode: "100644", type: "blob", sha: "p", size: 10 } as GitHubTreeEntry,
+      { path: "README.md", mode: "100644", type: "blob", sha: "r", size: 10 } as GitHubTreeEntry,
+    ];
+    const plan = planIngestion(tree, { ignorePatterns: [], limits: { maxFilesAnalyzed: 3, maxFileSizeKb: 256 } });
+    expect(plan.files.map((f) => f.path)).toContain("source/process.py");
+  });
 });

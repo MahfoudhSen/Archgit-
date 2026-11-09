@@ -6,18 +6,16 @@ import type { RepoLink } from "@/lib/github-link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Json } from "@/lib/supabase/database.types";
 import { type MapModel, readmePathIn } from "@/server/architecture/ai-map";
-import { WORKFLOW_PATH } from "@/server/architecture/docs-map";
 import { buildArchitecture, staticSummary } from "@/server/architecture/build";
 import { detailedMap } from "@/server/architecture/detailed";
-import { isParseable } from "@/server/architecture/imports";
-import { extractTarGz, TarLimitError } from "@/server/architecture/tar";
+import { filesForMap, planRead, rawFileReader, readRepoCode } from "@/server/architecture/read-code";
+import { TarLimitError } from "@/server/architecture/tar";
 import { GitHubClient, GitHubError } from "@/server/github/client";
 import { detectFrameworks, parseManifest, selectManifestPaths, stackSummary, type Dependency } from "@/server/ingestion/detect";
-import { archiveByteLimit, checkoutBytes, megabytes } from "@/server/ingestion/checkout-size";
+import { checkoutBytes } from "@/server/ingestion/checkout-size";
 import { planIngestion } from "@/server/ingestion/plan";
 import { limitsFor } from "@/server/plans";
 
-const RESOLVER_CONFIG = /(^|\/)((tsconfig|jsconfig)(\.[\w-]+)?\.json|go\.mod)$/;
 
 export type PublicMap = { repo: string; branch: string; repoUrl: string; architecture: Architecture; summary: string };
 export type PublicMapResult = ({ ok: true } & PublicMap) | { ok: false; error: string };
@@ -43,6 +41,8 @@ export async function getPublicMap(
     allowNewAnalysis: () => boolean | Promise<boolean>;
     /** When set, guests get the detailed map; otherwise the code-analysis map. */
     ai?: MapModel | null;
+    /** Reads one public file, for repositories too big to download whole. Defaults to GitHub's file host. */
+    rawReader?: (fullName: string, sha: string) => (path: string) => Promise<string>;
   },
 ): Promise<PublicMapResult> {
   const { github, cache } = deps;
@@ -74,7 +74,7 @@ export async function getPublicMap(
       return { ok: false, error: "You've mapped a lot of codebases recently. Wait a while, or sign in with GitHub to keep going." };
     }
 
-    const code = await readPublicCode(github, repo.full_name, sha);
+    const code = await readPublicCode(github, repo.full_name, sha, (deps.rawReader ?? rawFileReader)(repo.full_name, sha));
     if (!code.ok) return code;
     const { paths, contents, readmePath, frameworks } = code;
     let architecture = code.staticMap;
@@ -108,13 +108,15 @@ export async function getPublicMap(
 type GuestGitHub = Pick<GitHubClient, "getRepo" | "getBranch" | "getTree" | "getFileText" | "downloadTarball">;
 
 /** Reads a public repository's code at one commit and builds its code-analysis map. */
-export async function readPublicCode(github: GuestGitHub, fullName: string, sha: string) {
+export async function readPublicCode(
+  github: GuestGitHub,
+  fullName: string,
+  sha: string,
+  readFile: (path: string) => Promise<string> = rawFileReader(fullName, sha),
+) {
   const limits = limitsFor("free");
   const tree = await github.getTree(fullName, sha);
-  const bytes = checkoutBytes(tree.tree);
-  if (bytes > limits.maxRepoSizeMb * 1024 * 1024) {
-    return { ok: false as const, error: `The files in this repository add up to about ${megabytes(bytes)} MB. ArchGit can map up to ${limits.maxRepoSizeMb} MB.` };
-  }
+  const repoBytes = checkoutBytes(tree.tree);
   const plan = planIngestion(tree.tree, {
     ignorePatterns: [],
     limits: { maxFilesAnalyzed: limits.maxFilesAnalyzed, maxFileSizeKb: limits.maxFileSizeKb },
@@ -132,14 +134,17 @@ export async function readPublicCode(github: GuestGitHub, fullName: string, sha:
 
   // Taken from the whole tree: curated lists often have a README too large to analyze as code.
   const readmePath = readmePathIn(tree.tree.filter((entry) => entry.type === "blob").map((entry) => entry.path));
-  const wanted = new Set([
-    ...paths.filter((path) => isParseable(path) || RESOLVER_CONFIG.test(path) || WORKFLOW_PATH.test(path)),
-    ...(readmePath ? [readmePath] : []),
-  ]);
-  const contents = await extractTarGz(await github.downloadTarball(fullName, sha), {
-    want: (path) => wanted.has(path),
-    maxUnpackedBytes: archiveByteLimit(limits.maxRepoSizeMb),
-    maxFileBytes: limits.maxFileSizeKb * 1024,
+  const needed = filesForMap(readmePath && !paths.includes(readmePath) ? [...paths, readmePath] : paths, readmePath);
+  const sizes = new Map(tree.tree.map((entry) => [entry.path, entry.size ?? 0]));
+  // A huge repository is fine when its code is small: the code is then read file by file.
+  const sizePlan = planRead({ repoBytes, needed: needed.map((path) => ({ path, size: sizes.get(path) ?? 0 })), limits });
+  if (sizePlan.mode === "too-big") return { ok: false as const, error: sizePlan.error };
+  const contents = await readRepoCode({
+    plan: sizePlan,
+    needed,
+    limits,
+    downloadTarball: () => github.downloadTarball(fullName, sha),
+    readFile,
   });
 
   const staticMap = buildArchitecture({ files: plan.files, contents, frameworks, commitSha: sha, snapshotId: null });
