@@ -85,10 +85,9 @@ export default function LandingPage() {
             ["Connect", "Sign in with GitHub, or paste a link to any public repository."],
             ["See it", "Get an interactive map of your frontend, API, services and database."],
             ["Understand it", "Click any part to see its files and what it connects to, then keep notes as you learn."],
-          ].map(([title, body], i) => (
+          ].map(([title, body]) => (
             <li key={title} data-reveal className="bg-card rounded-xl border p-5">
-              <p className="text-primary font-mono text-xs">0{i + 1}</p>
-              <h2 className="mt-2 font-medium">{title}</h2>
+              <h2 className="font-medium">{title}</h2>
               <p className="text-muted-foreground mt-1 text-sm">{body}</p>
             </li>
           ))}
