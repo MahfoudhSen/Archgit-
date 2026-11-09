@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { Brand } from "@/components/brand";
+import { ArchitecturePreview } from "@/components/marketing/architecture-preview";
 import { HeroVideo } from "@/components/marketing/hero-video";
 import { Reveal } from "@/components/motion/reveal";
 import { Button } from "@/components/ui/button";
@@ -61,9 +62,22 @@ export default function LandingPage() {
           </div>
         </Reveal>
         <div className="flex min-w-0 justify-center">
-          <HeroVideo />
+          <ArchitecturePreview />
         </div>
       </main>
+
+      <section aria-labelledby="real-map" className="mx-auto w-full max-w-6xl space-y-8 px-4 pb-24 sm:px-8">
+        <div className="mx-auto max-w-2xl space-y-3 text-center">
+          <h2 id="real-map" className="text-3xl font-semibold tracking-tight text-balance">
+            Here it is on a real app.
+          </h2>
+          <p className="text-muted-foreground text-pretty">
+            This is ArchGit reading its own code. Point at any part and everything it depends on lights up, from the page
+            down to the database.
+          </p>
+        </div>
+        <HeroVideo />
+      </section>
 
       <section id="how-it-works" className="mx-auto w-full max-w-6xl px-4 pb-24 sm:px-8">
         <Reveal as="ul" className="grid gap-4 sm:grid-cols-3" delay={0.6}>

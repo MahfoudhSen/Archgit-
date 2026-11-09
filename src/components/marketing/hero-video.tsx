@@ -1,30 +1,37 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /**
- * A real recording of ArchGit mapping its own code: pointing at a part lights
- * up everything it connects to. It plays silently on a loop, and people who
- * ask their system for reduced motion see a still frame instead.
+ * A real recording of ArchGit mapping its own code. It rises into view when
+ * scrolled to, plays silently while on screen and pauses when it leaves.
+ * People who ask for reduced motion see a still frame instead.
  */
 export function HeroVideo() {
+  const frame = useRef<HTMLElement>(null);
   const video = useRef<HTMLVideoElement>(null);
+  const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    const element = video.current;
-    if (!element) return;
+    const element = frame.current;
+    const player = video.current;
+    if (!element || !player) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const sync = () => {
-      if (reduce.matches) element.pause();
-      else void element.play().catch(() => {});
-    };
-    sync();
-    reduce.addEventListener("change", sync);
-    return () => reduce.removeEventListener("change", sync);
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry) return;
+        if (entry.isIntersecting) setVisible(true);
+        if (entry.isIntersecting && !reduce.matches) void player.play().catch(() => {});
+        else player.pause();
+      },
+      { threshold: 0.35 },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
   }, []);
 
   return (
-    <figure className="w-full max-w-xl min-w-0">
+    <figure ref={frame} data-visible={visible} className="vp-scroll-in mx-auto w-full max-w-4xl min-w-0">
       <div className="bg-card overflow-hidden rounded-xl border shadow-2xl shadow-black/40">
         <div className="flex items-center gap-2 border-b px-3 py-2">
           <span className="flex gap-1.5" aria-hidden>
