@@ -15,7 +15,9 @@ import {
   stackSummary,
   summarizeLanguages,
 } from "./detect";
-import { checkoutBytes, megabytes } from "./checkout-size";
+import { readmePathIn } from "@/server/architecture/ai-map";
+import { filesForMap, planRead } from "@/server/architecture/read-code";
+import { checkoutBytes } from "./checkout-size";
 import { type PlannedFile, planIngestion } from "./plan";
 
 export type IngestionResult =
@@ -30,7 +32,15 @@ export type IngestionResult =
       dependencyCount: number;
       truncated: boolean;
       /** Server-side details for the next pipeline steps. Never send these to the client. */
-      details: { repoFullName: string; commitSha: string; files: PlannedFile[]; frameworks: DetectedFramework[]; languages: string[] };
+      details: {
+        repoFullName: string;
+        commitSha: string;
+        files: PlannedFile[];
+        frameworks: DetectedFramework[];
+        languages: string[];
+        /** Size of every file at the commit, which decides how the code is downloaded. */
+        repoBytes: number;
+      };
     }
   | { ok: false; error: string };
 
@@ -75,16 +85,15 @@ export async function ingestRepository(input: {
 
     const branch = await github.getBranch(repo.full_name, branchName);
     const tree = await github.getTree(repo.full_name, branch.commit.sha);
-    const bytes = checkoutBytes(tree.tree);
-    if (bytes > limits.maxRepoSizeMb * 1024 * 1024) {
-      return fail(
-        `The files in this repository add up to about ${megabytes(bytes)} MB. ArchGit can map up to ${limits.maxRepoSizeMb} MB. Add ignore rules in Settings for large folders, such as data or images.`,
-      );
-    }
+    const repoBytes = checkoutBytes(tree.tree);
     const plan = planIngestion(tree.tree, {
       ignorePatterns: project.ignore_patterns,
       limits: { maxFilesAnalyzed: limits.maxFilesAnalyzed, maxFileSizeKb: limits.maxFileSizeKb },
     });
+    // A huge repository is fine when its code is small: the code is then read file by file.
+    const needed = new Set(filesForMap(plan.files.map((f) => f.path), readmePathIn(plan.files.map((f) => f.path))));
+    const sizePlan = planRead({ repoBytes, needed: plan.files.filter((f) => needed.has(f.path)), limits });
+    if (sizePlan.mode === "too-big") return fail(sizePlan.error);
     if (plan.files.length === 0) {
       return fail("No source files were found to analyze on this branch after applying the ignore rules.");
     }
@@ -183,6 +192,7 @@ export async function ingestRepository(input: {
         files: plan.files,
         frameworks,
         languages: languages.slice(0, 6).map((l) => l.language),
+        repoBytes,
       },
     };
   } catch (error) {

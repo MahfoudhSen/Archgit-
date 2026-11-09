@@ -10,20 +10,17 @@ import type { DetectedFramework } from "@/server/ingestion/detect";
 import type { PlannedFile } from "@/server/ingestion/plan";
 import { limitsFor } from "@/server/plans";
 import { getMonthlyUsage } from "@/server/usage";
-import { archiveByteLimit } from "@/server/ingestion/checkout-size";
 import { readmePathIn } from "./ai-map";
-import { WORKFLOW_PATH } from "./docs-map";
+import { filesForMap, planRead, readRepoCode } from "./read-code";
 import { buildArchitecture, staticSummary } from "./build";
 import { detailedMap } from "./detailed";
-import { isParseable } from "./imports";
 import { redactSecrets } from "./redact";
-import { extractTarGz, TarLimitError } from "./tar";
+import { TarLimitError } from "./tar";
 
 export type ArchitectureOutcome =
   | { ok: true; architecture: Architecture; summary: string; aiNote: string | null }
   | { ok: false; error: string };
 
-const RESOLVER_CONFIG = /(^|\/)((tsconfig|jsconfig)(\.[\w-]+)?\.json|go\.mod)$/;
 const EXCERPT_LINES = 60;
 const EXCERPT_CHARS = 2_500;
 const EXCERPTS_TOTAL_CHARS = 40_000;
@@ -80,21 +77,24 @@ export async function analyzeArchitecture(input: {
   frameworks: DetectedFramework[];
   languages: string[];
   stack: string | null;
+  /** Size of every file at the commit; decides tarball or file-by-file reading. */
+  repoBytes?: number;
 }): Promise<ArchitectureOutcome> {
   const limits = limitsFor(input.plan);
   const readmePath = readmePathIn(input.files.map((f) => f.path));
-  const wanted = new Set(
-    input.files.map((f) => f.path).filter((path) => isParseable(path) || RESOLVER_CONFIG.test(path) || WORKFLOW_PATH.test(path) || path === readmePath),
-  );
+  const needed = filesForMap(input.files.map((f) => f.path), readmePath);
+  const sizes = new Map(input.files.map((f) => [f.path, f.size]));
+  const sizePlan = planRead({ repoBytes: input.repoBytes ?? 0, needed: needed.map((path) => ({ path, size: sizes.get(path) ?? 0 })), limits });
 
   let contents: Map<string, string>;
   try {
     const github = await githubClientFor(input.userId);
-    const archive = await github.downloadTarball(input.repoFullName, input.commitSha);
-    contents = await extractTarGz(archive, {
-      want: (path) => wanted.has(path),
-      maxUnpackedBytes: archiveByteLimit(limits.maxRepoSizeMb),
-      maxFileBytes: limits.maxFileSizeKb * 1024,
+    contents = await readRepoCode({
+      plan: sizePlan,
+      needed,
+      limits,
+      downloadTarball: () => github.downloadTarball(input.repoFullName, input.commitSha),
+      readFile: (path) => github.getFileText(input.repoFullName, path, input.commitSha),
     });
   } catch (error) {
     if (error instanceof GitHubError || error instanceof TarLimitError) return { ok: false, error: error.message };

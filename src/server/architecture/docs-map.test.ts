@@ -8,6 +8,10 @@ describe("docs map", () => {
     expect(sections).toEqual([{ title: "Audio", entries: ["Foo", "Bar"], subsections: ["Players"] }]);
   });
 
+  it("shows escaped section names the way readers see them", () => {
+    expect(readmeSections("## C\\+\\+\n## C\\#\n").map((s) => s.title)).toEqual(["C++", "C#"]);
+  });
+
   it("leaves repositories without a README alone", () => {
     expect(buildDocsMap({ paths: ["a.ts"], contents: new Map() }).nodes).toEqual([]);
   });

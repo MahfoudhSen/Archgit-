@@ -53,11 +53,34 @@ describe("getPublicMap", () => {
     expect(github.downloadTarball).not.toHaveBeenCalled();
   });
 
-  it("refuses repositories whose current files are too large, before downloading", async () => {
+  it("maps a huge, mostly-data repository by reading its code file by file", async () => {
     const { github, cache } = setup();
-    github.getTree.mockResolvedValue({ sha: "abc", truncated: false, tree: [{ path: "data/huge.csv", mode: "100644", type: "blob", sha: "2", size: 400 * 1024 * 1024 }] });
-    const result = await getPublicMap(link, { github: github as never, cache, allowNewAnalysis: () => true });
-    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("about 400 MB") });
+    github.getTree.mockResolvedValue({
+      sha: "abc",
+      truncated: false,
+      tree: [
+        { path: "app/page.tsx", mode: "100644", type: "blob", sha: "1", size: 30 },
+        { path: "data/2026.csv", mode: "100644", type: "blob", sha: "2", size: 1500 * 1024 * 1024 },
+      ],
+    });
+    const read = vi.fn().mockResolvedValue("export default function P() {}");
+    const result = await getPublicMap(link, { github: github as never, cache, allowNewAnalysis: () => true, rawReader: () => read });
+    expect(result).toMatchObject({ ok: true });
+    expect(github.downloadTarball).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledWith("app/page.tsx");
+  });
+
+  it("refuses when the code itself is too big, before downloading", async () => {
+    const { github, cache } = setup();
+    github.getTree.mockResolvedValue({
+      sha: "abc",
+      truncated: false,
+      tree: Array.from({ length: 450 }, (_, i) => ({ path: `src/m${i}.ts`, mode: "100644", type: "blob", sha: `s${i}`, size: 200 * 1024 })).concat([
+        { path: "data/big.bin", mode: "100644", type: "blob", sha: "b", size: 400 * 1024 * 1024 },
+      ]),
+    });
+    const result = await getPublicMap(link, { github: github as never, cache, allowNewAnalysis: () => true, rawReader: () => vi.fn() });
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("code alone is too big") });
     expect(github.downloadTarball).not.toHaveBeenCalled();
   });
 
