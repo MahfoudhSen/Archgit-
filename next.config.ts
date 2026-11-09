@@ -14,7 +14,8 @@ function supabaseOrigins(): string {
 /**
  * Content-Security-Policy without nonces (Next.js guide, "Without Nonces").
  * Inline scripts stay allowed because Next.js needs them, but the browser may
- * only load scripts from this site and only talk to this site and Supabase.
+ * only load scripts from this site and only talk to this site, Supabase, and
+ * the AI providers a visitor's own key is sent to.
  * That matters for keys people keep in their browser: even if some text on a
  * page were ever turned into script, it couldn't send anything elsewhere.
  */
@@ -24,7 +25,8 @@ const contentSecurityPolicy = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://avatars.githubusercontent.com",
   "font-src 'self' data:",
-  `connect-src 'self' ${supabaseOrigins()}${isDev ? " ws: http://localhost:*" : ""}`,
+  // Claude and OpenAI: visitors' own keys go from their browser straight to the provider.
+  `connect-src 'self' ${supabaseOrigins()} https://api.anthropic.com https://api.openai.com${isDev ? " ws: http://localhost:*" : ""}`,
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self' https://github.com https://*.supabase.co",

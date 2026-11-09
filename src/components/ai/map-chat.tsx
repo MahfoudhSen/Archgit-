@@ -4,12 +4,13 @@ import { useEffect, useId, useRef, useState, useTransition } from "react";
 import ReactMarkdown from "react-markdown";
 import { ExternalLink, FileCode, Loader2, MessageCircle, SendHorizontal, Trash2, X } from "lucide-react";
 
-import { askAboutCodebase, type ChatTarget } from "@/app/actions/chat";
+import { askAboutCodebase, type ChatTarget, prepareCodebaseQuestion } from "@/app/actions/chat";
+import { callDirect, DirectAIError } from "@/lib/ai/direct";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { formatUsd } from "@/lib/ai-pricing";
+import { formatUsd, mapCostUsd } from "@/lib/ai-pricing";
 import { BAD_KEY, CLAUDE_KEYS_URL, isUsableKey, readSavedChoice, readSavedKey, writeSavedKey } from "./ai-key";
 
 type Message =
@@ -44,6 +45,38 @@ export function MapChat({ target, siteAI, fileUrlBase }: { target: ChatTarget; s
     setOpen(true);
   }
 
+  /** The server prepares the prompt; this browser sends it to the AI with the visitor's key, which never goes to ArchGit. */
+  async function askDirect(
+    question: string,
+    history: { role: "user" | "assistant"; content: string }[],
+    ownKey: string,
+  ): Promise<
+    | { ok: true; answer: string; filesRead: string[]; model: string; tokens: number; costUsd: number | null }
+    | { ok: false; error: string; needsKey?: boolean }
+  > {
+    const prepared = await prepareCodebaseQuestion({ target, question, history });
+    if (!prepared.ok) return prepared;
+    try {
+      const result = await callDirect(ownKey, readSavedChoice(), {
+        system: prepared.system,
+        messages: prepared.messages,
+        maxTokens: prepared.maxTokens,
+        effort: "low",
+      });
+      if (!result.text.trim()) return { ok: false, error: result.finishReason === "refused" ? "The AI declined to answer that." : "The AI didn't answer. Try again." };
+      return {
+        ok: true,
+        answer: result.text.trim(),
+        filesRead: prepared.filesRead,
+        model: result.model,
+        tokens: result.usage.inputTokens + result.usage.outputTokens,
+        costUsd: mapCostUsd(result.model, result.usage),
+      };
+    } catch (err) {
+      return { ok: false, error: err instanceof DirectAIError ? err.message : "Couldn't reach the AI. Try again.", needsKey: true };
+    }
+  }
+
   function ask(text: string) {
     const trimmed = text.trim();
     if (!trimmed || pending) return;
@@ -58,12 +91,7 @@ export function MapChat({ target, siteAI, fileUrlBase }: { target: ChatTarget; s
     setMessages((current) => [...current, { role: "user", content: trimmed }]);
     setQuestion("");
     startTransition(async () => {
-      const reply = await askAboutCodebase({
-        target,
-        question: trimmed,
-        history,
-        ...(ownKey ? { aiKey: ownKey, claudeChoice: readSavedChoice() } : {}),
-      });
+      const reply = ownKey ? await askDirect(trimmed, history, ownKey) : await askAboutCodebase({ target, question: trimmed, history });
       if (!reply.ok) {
         // Put the question back so it isn't lost.
         setMessages((current) => current.slice(0, -1));
@@ -192,7 +220,7 @@ export function MapChat({ target, siteAI, fileUrlBase }: { target: ChatTarget; s
               className="font-mono"
             />
             <p className="text-muted-foreground text-xs">
-              Questions are billed to your Claude account, usually a fraction of a cent each. The key stays in this browser.{" "}
+              Questions are billed to your Claude account, usually a fraction of a cent each. Your key goes straight from this browser to Claude; ArchGit never sees it.{" "}
               <a href={CLAUDE_KEYS_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 underline underline-offset-4">
                 Create a key
                 <ExternalLink className="size-3" aria-hidden />
