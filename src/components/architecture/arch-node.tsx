@@ -101,7 +101,7 @@ export const ArchNode = memo(function ArchNode({ data, selected }: NodeProps<Arc
           <Icon className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-muted-foreground text-[10px] font-medium tracking-wider uppercase">
+          <p className="text-muted-foreground truncate text-[10px] font-medium tracking-wider uppercase">
             {node.group ?? NODE_TYPE_LABELS[node.type]}
           </p>
           <p className="truncate text-sm leading-5 font-medium" title={node.name}>
