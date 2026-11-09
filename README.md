@@ -131,6 +131,11 @@ supabase/
   Code excerpts sent to the AI provider are short, capped, and scrubbed of
   hard-coded keys first. The model can only name and describe components the
   static analysis found; it cannot add nodes or connections.
+- A Content-Security-Policy lets the browser load scripts only from ArchGit
+  and talk only to ArchGit and Supabase, so a visitor's saved AI key can't be
+  sent anywhere else even if a page were ever injected with script.
+- Visitors' own AI keys are never stored or logged on the server; they are
+  sent with one request and used for that request only.
 - Without `AI_PROVIDER_KEY`, or once a user's monthly AI actions are used up,
   the map still builds from code analysis alone.
 
