@@ -1,7 +1,7 @@
 "use server";
 
-import { OPENAI_KEY_PATTERN, OpenAIMapModel } from "@/server/ai/openai";
-import { serverEnv } from "@/server/env";
+import type { ClaudeChoice } from "@/server/ai/claude";
+import { BAD_KEY_MESSAGE, modelForOwnKey } from "@/server/ai/own-key";
 import { revalidatePath } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { z } from "zod";
@@ -217,11 +217,12 @@ export async function connectRepository(_prev: FormState, formData: FormData): P
 
 const ANALYZE_COOLDOWN_MS = 20_000;
 
-export async function analyzeProject(projectId: string, options: { openaiKey?: string } = {}): Promise<AnalysisResult> {
-  const openaiKey = options.openaiKey?.trim();
-  if (openaiKey !== undefined && !OPENAI_KEY_PATTERN.test(openaiKey)) {
-    return { ok: false, error: "That doesn't look like an OpenAI secret key. It starts with sk-." };
-  }
+export async function analyzeProject(
+  projectId: string,
+  options: { aiKey?: string; claudeChoice?: ClaudeChoice } = {},
+): Promise<AnalysisResult> {
+  const ownModel = options.aiKey !== undefined ? modelForOwnKey(String(options.aiKey), options.claudeChoice === "accurate" ? "accurate" : "fast") : undefined;
+  if (ownModel === null) return { ok: false, error: BAD_KEY_MESSAGE };
   const viewer = await requireViewer();
   const project = await ownedProject(projectId);
   if (!project) return { ok: false, error: "Project not found." };
@@ -270,7 +271,7 @@ export async function analyzeProject(projectId: string, options: { openaiKey?: s
     frameworks: details.frameworks,
     languages: details.languages,
     stack: ingestion.stack,
-    ...(openaiKey ? { ownModel: new OpenAIMapModel({ apiKey: openaiKey, model: serverEnv().OPENAI_MODEL }) } : {}),
+    ...(ownModel ? { ownModel } : {}),
   });
   revalidatePath(`/projects/${project.id}`, "layout");
 

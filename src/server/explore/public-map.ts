@@ -5,7 +5,7 @@ import { MAP_REVISION, parseArchitecture } from "@/lib/architecture/types";
 import type { RepoLink } from "@/lib/github-link";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Json } from "@/lib/supabase/database.types";
-import { OpenAIKeyError } from "@/server/ai/openai";
+import { OwnKeyError } from "@/server/ai/key-error";
 import { type MapModel, readmePathIn } from "@/server/architecture/ai-map";
 import { WORKFLOW_PATH } from "@/server/architecture/docs-map";
 import { buildArchitecture, staticSummary } from "@/server/architecture/build";
@@ -132,7 +132,7 @@ export async function getPublicMap(
       if (error.kind === "rate_limited") return { ok: false, error: "ArchGit has hit GitHub's limit for guests. Try again later, or sign in with GitHub." };
       return { ok: false, error: error.message };
     }
-    if (error instanceof TarLimitError || error instanceof OpenAIKeyError) return { ok: false, error: error.message };
+    if (error instanceof TarLimitError || error instanceof OwnKeyError) return { ok: false, error: error.message };
     if (deps.aiRequired) {
       console.error("Detailed guest map failed", error instanceof Error ? error.message : error);
       return { ok: false, error: "The AI's answer didn't match this repository well enough to draw. Try again." };

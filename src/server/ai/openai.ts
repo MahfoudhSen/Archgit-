@@ -1,5 +1,6 @@
 import "server-only";
 
+import { OwnKeyError as OpenAIKeyError } from "./key-error";
 import type { GenerateRequest, GenerateResult } from "./provider";
 
 /**
@@ -13,8 +14,7 @@ const OPENAI_URL = "https://api.openai.com/v1/responses";
 /** OpenAI secret keys: sk-..., sk-proj-..., sk-svcacct-... */
 export const OPENAI_KEY_PATTERN = /^sk-[A-Za-z0-9_-]{20,300}$/;
 
-/** A problem with the person's own key or account, safe to show them as is. */
-export class OpenAIKeyError extends Error {}
+export { OwnKeyError as OpenAIKeyError } from "./key-error";
 
 type ResponsesReply = {
   model?: string;

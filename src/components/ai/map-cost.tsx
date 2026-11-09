@@ -8,7 +8,7 @@ export function MapCost({ architecture }: { architecture: Architecture }) {
   const g = architecture.generation;
   if (!g) return null;
   const tokens = (g.inputTokens + g.outputTokens).toLocaleString("en-US");
-  const who = g.paidBy === "visitor" ? "billed to the OpenAI key that made it" : "paid by ArchGit";
+  const who = g.paidBy === "visitor" ? "billed to the API key that made it" : "paid by ArchGit";
   return (
     <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
       <Coins className="size-3.5 shrink-0" aria-hidden />

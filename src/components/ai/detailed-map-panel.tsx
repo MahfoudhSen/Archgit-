@@ -5,22 +5,30 @@ import { useRouter } from "next/navigation";
 import { Eye, EyeOff, ExternalLink, KeyRound, Loader2, Sparkles, X } from "lucide-react";
 
 import { analyzeProject } from "@/app/(app)/projects/actions";
-import { formatUsd, TYPICAL_MAP_COST_USD } from "@/lib/ai-pricing";
 import { detailGuestMap } from "@/app/explore/actions";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-const STORAGE_KEY = "archgit:openai-key";
-const KEY_PATTERN = /^sk-[A-Za-z0-9_-]{20,300}$/;
-const API_KEYS_URL = "https://platform.openai.com/api-keys";
+const STORAGE_KEY = "archgit:ai-key";
+const OLD_STORAGE_KEY = "archgit:openai-key";
+const CLAUDE_KEY = /^sk-ant-[A-Za-z0-9_-]{20,300}$/;
+const OPENAI_KEY = /^sk-[A-Za-z0-9_-]{20,300}$/;
+const CLAUDE_KEYS_URL = "https://console.anthropic.com/settings/keys";
+const OPENAI_KEYS_URL = "https://platform.openai.com/api-keys";
 
 type Target = { kind: "guest"; repo: string; branch: string | null } | { kind: "project"; projectId: string };
+type Choice = "fast" | "accurate";
+
+const CHOICES: { value: Choice; label: string; detail: string }[] = [
+  { value: "fast", label: "Fast", detail: "Claude Haiku, about 1 cent a map" },
+  { value: "accurate", label: "Most accurate", detail: "Claude Sonnet, about 15 to 20 cents a map" },
+];
 
 function readSavedKey(): string {
   try {
-    return window.localStorage.getItem(STORAGE_KEY) ?? "";
+    return window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem(OLD_STORAGE_KEY) ?? "";
   } catch {
     return "";
   }
@@ -28,6 +36,7 @@ function readSavedKey(): string {
 
 function writeSavedKey(value: string | null) {
   try {
+    window.localStorage.removeItem(OLD_STORAGE_KEY);
     if (value) window.localStorage.setItem(STORAGE_KEY, value);
     else window.localStorage.removeItem(STORAGE_KEY);
   } catch {
@@ -36,8 +45,8 @@ function writeSavedKey(value: string | null) {
 }
 
 /**
- * "Bring your own key": a person pastes their OpenAI secret key to get a
- * detailed map billed to their own OpenAI account. The key lives only in this
+ * "Bring your own key": a person pastes their Claude (or OpenAI) API key to
+ * get a detailed map billed to their own account. The key lives only in this
  * browser (if they choose) and goes to the server for one request at a time.
  */
 export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDetailed: boolean }) {
@@ -48,6 +57,7 @@ export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDet
   const [saved, setSaved] = useState(false);
   const [remember, setRemember] = useState(true);
   const [show, setShow] = useState(false);
+  const [choice, setChoice] = useState<Choice>("fast");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -62,7 +72,9 @@ export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDet
   }
 
   const trimmed = key.trim();
-  const looksValid = KEY_PATTERN.test(trimmed);
+  const isClaude = CLAUDE_KEY.test(trimmed);
+  const isOpenAI = !isClaude && OPENAI_KEY.test(trimmed);
+  const looksValid = isClaude || isOpenAI;
 
   function forget() {
     writeSavedKey(null);
@@ -73,7 +85,7 @@ export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDet
   function generate(event: React.FormEvent) {
     event.preventDefault();
     if (!looksValid) {
-      setError("That doesn't look like an OpenAI secret key. It starts with sk-.");
+      setError("That doesn't look like a Claude key (sk-ant-...) or an OpenAI key (sk-...).");
       return;
     }
     setError(null);
@@ -81,10 +93,10 @@ export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDet
     setSaved(remember);
     startTransition(async () => {
       if (target.kind === "guest") {
-        const outcome = await detailGuestMap({ repo: target.repo, branch: target.branch, openaiKey: trimmed });
+        const outcome = await detailGuestMap({ repo: target.repo, branch: target.branch, aiKey: trimmed, claudeChoice: choice });
         if (!outcome.ok) return setError(outcome.error ?? "Couldn't make the detailed map. Try again.");
       } else {
-        const outcome = await analyzeProject(target.projectId, { openaiKey: trimmed });
+        const outcome = await analyzeProject(target.projectId, { aiKey: trimmed, claudeChoice: choice });
         if (!outcome.ok) return setError(outcome.error);
         if (!outcome.architecture.ok) return setError(outcome.architecture.error);
         if (outcome.architecture.aiNote) {
@@ -105,7 +117,7 @@ export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDet
           <Sparkles aria-hidden />
           {isDetailed ? "Make the detailed map again" : "Make a detailed map with AI"}
         </Button>
-        <span className="text-muted-foreground text-xs">Uses your own OpenAI key. The map you see now is free and comes from the code.</span>
+        <span className="text-muted-foreground text-xs">Uses your own Claude key. The map you see now is free and comes from the code.</span>
       </div>
     );
   }
@@ -116,11 +128,11 @@ export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDet
         <div className="space-y-1">
           <h2 className="flex items-center gap-2 font-semibold">
             <KeyRound className="size-4" aria-hidden />
-            OpenAI API key
+            Claude API key
           </h2>
           <p className="text-muted-foreground text-sm leading-relaxed">
-            Use your own key to generate detailed diagrams with your OpenAI account. Create a secret key in your OpenAI project.
-            Generations with this key are billed to your OpenAI account, usually around one cent per map.
+            Use your own key to generate detailed diagrams with your Claude account. Create an API key in the Claude Console.
+            Generations with this key are billed to your Claude account.
           </p>
         </div>
         <Button type="button" variant="ghost" size="icon" aria-label="Close" onClick={() => setOpen(false)} disabled={pending}>
@@ -128,8 +140,8 @@ export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDet
         </Button>
       </div>
 
-      <a href={API_KEYS_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm underline underline-offset-4">
-        Create a key on the OpenAI platform
+      <a href={CLAUDE_KEYS_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm underline underline-offset-4">
+        Create a key in the Claude Console
         <ExternalLink className="size-3.5" aria-hidden />
       </a>
 
@@ -141,7 +153,7 @@ export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDet
             type={show ? "text" : "password"}
             value={key}
             onChange={(e) => setKey(e.target.value)}
-            placeholder="sk-..."
+            placeholder="sk-ant-..."
             autoComplete="off"
             spellCheck={false}
             disabled={pending}
@@ -156,11 +168,44 @@ export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDet
           <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} disabled={pending} className="accent-primary size-4" />
           Remember this key in this browser
         </label>
+        <p className="text-muted-foreground text-xs">
+          Have an OpenAI key instead? Paste it here and ArchGit uses GPT-6 Luna (about 1 cent a map).{" "}
+          <a href={OPENAI_KEYS_URL} target="_blank" rel="noreferrer" className="underline underline-offset-4">
+            OpenAI keys
+          </a>
+        </p>
       </div>
 
+      {isOpenAI ? null : (
+        <fieldset className="space-y-2" disabled={pending}>
+          <legend className="text-sm font-medium">Model</legend>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {CHOICES.map((option) => (
+              <label
+                key={option.value}
+                className="has-[:checked]:border-primary has-[:checked]:bg-primary/5 flex cursor-pointer items-start gap-2 rounded-md border p-3 text-sm"
+              >
+                <input
+                  type="radio"
+                  name={`${id}-model`}
+                  value={option.value}
+                  checked={choice === option.value}
+                  onChange={() => setChoice(option.value)}
+                  className="accent-primary mt-0.5"
+                />
+                <span>
+                  <span className="block font-medium">{option.label}</span>
+                  <span className="text-muted-foreground">{option.detail}</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
+
       <p className="text-muted-foreground text-xs leading-relaxed">
-        ArchGit sends your key to OpenAI for this map only and never saves it on its servers. Every box and arrow the AI suggests
-        is checked against the real code; anything it can&apos;t prove is dropped or shown dashed as &ldquo;implied&rdquo;.
+        ArchGit sends your key to the AI provider for this map only and never saves it on its servers. Every box and arrow the AI
+        suggests is checked against the real code; anything it can&apos;t prove is dropped or shown dashed as &ldquo;implied&rdquo;.
       </p>
 
       {error ? (
@@ -180,9 +225,7 @@ export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDet
           </Button>
         ) : null}
         {pending ? (
-          <span className="text-muted-foreground text-sm">
-            This can take up to 2 minutes. A map usually costs about {formatUsd(TYPICAL_MAP_COST_USD)}; you&apos;ll see the exact cost when it&apos;s done.
-          </span>
+          <span className="text-muted-foreground text-sm">This can take up to 2 minutes. You&apos;ll see the exact cost when it&apos;s done.</span>
         ) : null}
       </div>
     </form>
