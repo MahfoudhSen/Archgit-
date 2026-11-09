@@ -493,13 +493,17 @@ function withDocs(map: Architecture, input: BuildInput): Architecture {
   if (map.nodes.filter((n) => n.fileCount > 0).length >= 2) return map;
   const docs = buildDocsMap({ paths: [...new Set([...input.files.map((f) => f.path), ...input.contents.keys()])], contents: input.contents });
   if (!docs.nodes.length) return map;
-  const ids = new Set(map.nodes.map((n) => n.id));
-  const nodes = [...docs.nodes.filter((n) => !ids.has(n.id)), ...map.nodes];
+  // A script the docs map already shows on its own replaces the code part that held only it.
+  const scripted = new Set(docs.nodes.filter((n) => n.id.startsWith("docs:script")).flatMap((n) => n.files));
+  const replaced = new Set(map.nodes.filter((n) => n.fileCount > 0 && n.files.every((f) => scripted.has(f))).map((n) => n.id));
+  const kept = map.nodes.filter((n) => !replaced.has(n.id));
+  const ids = new Set(kept.map((n) => n.id));
+  const nodes = [...docs.nodes.filter((n) => !ids.has(n.id)), ...kept];
   const usedLayers = new Set(nodes.map((n) => n.layer));
   return {
     ...map,
     nodes,
-    edges: [...docs.edges, ...map.edges],
+    edges: [...docs.edges, ...map.edges.filter((e) => !replaced.has(e.source) && !replaced.has(e.target))],
     layers: LAYERS.filter((layer) => usedLayers.has(layer.id)).map(({ id, name }) => ({ id, name })),
     stats: { ...map.stats, filesMapped: map.stats.filesMapped + docs.nodes.reduce((sum, n) => sum + (n.id.startsWith("docs:section") ? 0 : n.fileCount), 0) },
   };
