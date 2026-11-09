@@ -11,7 +11,7 @@ import type { PlannedFile } from "@/server/ingestion/plan";
 import { limitsFor } from "@/server/plans";
 import { getMonthlyUsage } from "@/server/usage";
 import { archiveByteLimit } from "@/server/ingestion/checkout-size";
-import { OpenAIKeyError } from "@/server/ai/openai";
+import { OwnKeyError } from "@/server/ai/key-error";
 import { type MapModel, readmePathIn } from "./ai-map";
 import { WORKFLOW_PATH } from "./docs-map";
 import { buildArchitecture, staticSummary } from "./build";
@@ -137,7 +137,7 @@ export async function analyzeArchitecture(input: {
       }
     } catch (error) {
       aiNote =
-        error instanceof OpenAIKeyError
+        error instanceof OwnKeyError
           ? `${error.message} This map comes from code analysis for now.`
           : "The AI's answer didn't match your code well enough to draw, so this map comes from code analysis. Try again.";
     }
