@@ -15,6 +15,8 @@ import { extractTarGz, TarLimitError } from "./tar";
  */
 
 const RESOLVER_CONFIG = /(^|\/)((tsconfig|jsconfig)(\.[\w-]+)?\.json|go\.mod)$/;
+/** Shell scripts aren't analyzed for imports, but they show what runs what (a cron job running a script). */
+const SHELL = /\.(sh|bash)$/;
 
 /** Most files fetched one at a time, and their total size. */
 export const ONE_BY_ONE_MAX_FILES = 400;
@@ -23,7 +25,9 @@ const CONCURRENCY = 8;
 
 /** The files a map reads: code, path settings, workflows and the README. */
 export function filesForMap(paths: string[], readmePath: string | null): string[] {
-  return paths.filter((path) => isParseable(path) || RESOLVER_CONFIG.test(path) || WORKFLOW_PATH.test(path) || path === readmePath);
+  return paths.filter(
+    (path) => isParseable(path) || RESOLVER_CONFIG.test(path) || WORKFLOW_PATH.test(path) || SHELL.test(path) || path === readmePath,
+  );
 }
 
 export type SizePlan = { mode: "tarball" } | { mode: "one-by-one" } | { mode: "too-big"; error: string };

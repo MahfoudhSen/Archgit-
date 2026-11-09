@@ -51,8 +51,8 @@ export function planIngestion(
   }
 
   // When there are more files than the plan reads, the code that makes up the
-  // app comes first, then other app files (data, docs pages), then tests, docs
-  // and examples. A repo with thousands of data files still gets its code read.
+  // app comes first, then its pages, then data files, then tests, docs and
+  // examples. A repo with thousands of data files still gets its code read.
   kept.sort(
     (a, b) =>
       readPriority(a.path) - readPriority(b.path) ||
@@ -74,9 +74,11 @@ export function supportRank(path: string): number {
 }
 
 /** Code files a map reads, by extension. Kept here so ingestion doesn't depend on the analyzer. */
-const CODE = /\.(m|c)?(j|t)sx?$|\.(vue|svelte|astro|py|go|java|kt|kts|scala|rb|php|rs|cs|swift)$|(^|\/)(tsconfig[\w.-]*\.json|jsconfig[\w.-]*\.json|go\.mod|package\.json|pyproject\.toml|requirements\.txt)$/i;
+const CODE = /\.(m|c)?(j|t)sx?$|\.(vue|svelte|astro|py|go|java|kt|kts|scala|rb|php|rs|cs|swift|sh|bash)$|(^|\/)(tsconfig[\w.-]*\.json|jsconfig[\w.-]*\.json|go\.mod|package\.json|pyproject\.toml|requirements\.txt)$/i;
 
-/** 0 app code, 1 other app files, 2 support code, 3 other support files. */
+const DATA = /\.(csv|tsv|json|jsonl|ndjson|parquet|xml|ya?ml|sql|txt|log)$/i;
+
+/** 0 app code, 1 other app files (docs pages), 2 data files, then the same three for tests, docs and examples. */
 export function readPriority(path: string): number {
-  return supportRank(path) * 2 + (CODE.test(path) ? 0 : 1);
+  return supportRank(path) * 3 + (CODE.test(path) ? 0 : DATA.test(path) ? 2 : 1);
 }
