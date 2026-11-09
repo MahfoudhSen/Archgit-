@@ -1,4 +1,5 @@
 import { NavLinks } from "@/components/app/nav-links";
+import { isAdmin } from "@/server/admin/usage";
 import { UserMenu } from "@/components/app/user-menu";
 import { Brand } from "@/components/brand";
 import { requireViewer } from "@/server/session";
@@ -17,7 +18,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
           <NavLinks />
         </div>
         <div className="border-t p-3">
-          <UserMenu name={name} email={viewer.email} avatarUrl={viewer.profile.avatar_url} />
+          <UserMenu name={name} email={viewer.email} avatarUrl={viewer.profile.avatar_url} showUsage={isAdmin(viewer.email)} />
         </div>
       </aside>
 
@@ -26,7 +27,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         <div className="flex items-center justify-between px-4 py-3">
           <Brand href="/dashboard" />
           <div className="w-44">
-            <UserMenu name={name} email={null} avatarUrl={viewer.profile.avatar_url} />
+            <UserMenu name={name} email={null} avatarUrl={viewer.profile.avatar_url} showUsage={isAdmin(viewer.email)} />
           </div>
         </div>
         <div className="px-2 pb-2">
