@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { FolderKanban, GraduationCap, LayoutDashboard, Settings } from "lucide-react";
+import { FolderKanban, GraduationCap, LayoutDashboard, Settings, Telescope } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
 const NAV = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/projects", label: "Projects", icon: FolderKanban },
+  { href: "/codebases", label: "Other codebases", icon: Telescope },
   { href: "/learn", label: "Learn", icon: GraduationCap },
   { href: "/settings", label: "Settings", icon: Settings },
 ] as const;
