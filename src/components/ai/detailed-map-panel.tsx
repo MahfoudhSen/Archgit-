@@ -10,39 +10,25 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-
-const STORAGE_KEY = "archgit:ai-key";
-const OLD_STORAGE_KEY = "archgit:openai-key";
-const CLAUDE_KEY = /^sk-ant-[A-Za-z0-9_-]{20,300}$/;
-const OPENAI_KEY = /^sk-[A-Za-z0-9_-]{20,300}$/;
-const CLAUDE_KEYS_URL = "https://console.anthropic.com/settings/keys";
-const OPENAI_KEYS_URL = "https://platform.openai.com/api-keys";
+import {
+  BAD_KEY,
+  type Choice,
+  CLAUDE_KEY,
+  CLAUDE_KEYS_URL,
+  OPENAI_KEY,
+  OPENAI_KEYS_URL,
+  readSavedChoice,
+  readSavedKey,
+  writeSavedChoice,
+  writeSavedKey,
+} from "./ai-key";
 
 type Target = { kind: "guest"; repo: string; branch: string | null } | { kind: "project"; projectId: string };
-type Choice = "fast" | "accurate";
 
 const CHOICES: { value: Choice; label: string; detail: string }[] = [
   { value: "fast", label: "Fast", detail: "Claude Haiku, about 1 cent a map" },
   { value: "accurate", label: "Most accurate", detail: "Claude Sonnet, about 15 to 20 cents a map" },
 ];
-
-function readSavedKey(): string {
-  try {
-    return window.localStorage.getItem(STORAGE_KEY) ?? window.localStorage.getItem(OLD_STORAGE_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function writeSavedKey(value: string | null) {
-  try {
-    window.localStorage.removeItem(OLD_STORAGE_KEY);
-    if (value) window.localStorage.setItem(STORAGE_KEY, value);
-    else window.localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Private windows can block storage; the key still works for this map.
-  }
-}
 
 /**
  * "Bring your own key": a person pastes their Claude (or OpenAI) API key to
@@ -68,6 +54,7 @@ export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDet
       setKey(stored);
       setSaved(true);
     }
+    setChoice(readSavedChoice());
     setOpen(true);
   }
 
@@ -85,11 +72,12 @@ export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDet
   function generate(event: React.FormEvent) {
     event.preventDefault();
     if (!looksValid) {
-      setError("That doesn't look like a Claude key (sk-ant-...) or an OpenAI key (sk-...).");
+      setError(BAD_KEY);
       return;
     }
     setError(null);
     writeSavedKey(remember ? trimmed : null);
+    writeSavedChoice(choice);
     setSaved(remember);
     startTransition(async () => {
       if (target.kind === "guest") {
@@ -117,7 +105,9 @@ export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDet
           <Sparkles aria-hidden />
           {isDetailed ? "Make the detailed map again" : "Make a detailed map with AI"}
         </Button>
-        <span className="text-muted-foreground text-xs">Uses your own Claude key. The map you see now is free and comes from the code.</span>
+        <span className="text-muted-foreground text-xs">
+          {isDetailed ? "Uses your own Claude key." : "Uses your own Claude key. The map you see now is free and comes from the code."}
+        </span>
       </div>
     );
   }
