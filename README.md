@@ -134,8 +134,8 @@ supabase/
 - A Content-Security-Policy lets the browser load scripts only from ArchGit
   and talk only to ArchGit and Supabase, so a visitor's saved AI key can't be
   sent anywhere else even if a page were ever injected with script.
-- Visitors' own AI keys are never stored or logged on the server; they are
-  sent with one request and used for that request only.
+- Visitors' own AI keys never reach the server. The browser calls Anthropic or
+  OpenAI directly, and the server only prepares prompts and checks answers.
 - Without `AI_PROVIDER_KEY`, or once a user's monthly AI actions are used up,
   the map still builds from code analysis alone.
 
@@ -178,11 +178,13 @@ maps are free. Set a spend limit in the Claude Console or OpenAI platform. Leave
 code analysis, with the own-key option below for anyone who wants more.
 
 **Bring your own key.** On any map, people can click **Make a detailed map with
-AI** and paste their own Claude key (choosing Haiku, about a cent, or Sonnet,
-about 15-20 cents) or an OpenAI key (`gpt-6-luna`, change with `OPENAI_MODEL`).
-It's billed to their own account. The key stays in their browser if they choose
-and is sent to the server only for that one request; it is never stored or
-logged, and OpenAI's error messages (which can echo the key) are never shown.
+AI** or use the chat with their own Claude key (Haiku, about a cent, or Sonnet,
+about 15-20 cents) or OpenAI key (`gpt-6-luna`). The key never reaches
+ArchGit's server: the server prepares the prompt, the browser sends it straight
+to Anthropic or OpenAI, and the server then checks the answer against the
+repository with a signed ticket naming the commit and file list. Project maps
+are saved for their owner; a guest's detailed map stays in their tab, since its
+text came through the browser.
 
 **Detailed maps (optional, costs money).** Set `AI_PROVIDER_KEY` to an
 Anthropic API key and every new map, for signed-in users and guests, is planned

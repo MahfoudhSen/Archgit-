@@ -4,8 +4,9 @@ import { useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, ExternalLink, KeyRound, Loader2, Sparkles, X } from "lucide-react";
 
-import { analyzeProject } from "@/app/(app)/projects/actions";
-import { detailGuestMap } from "@/app/explore/actions";
+import { finishDetailedMap, prepareDetailedMap } from "@/app/actions/detailed";
+import { callDirect, DirectAIError } from "@/lib/ai/direct";
+import type { Architecture } from "@/lib/architecture/types";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,7 +24,7 @@ import {
   writeSavedKey,
 } from "./ai-key";
 
-type Target = { kind: "guest"; repo: string; branch: string | null } | { kind: "project"; projectId: string };
+type Target = { kind: "guest"; repo: string; branch: string } | { kind: "project"; projectId: string };
 
 const CHOICES: { value: Choice; label: string; detail: string }[] = [
   { value: "fast", label: "Fast", detail: "Claude Haiku, about 1 cent a map" },
@@ -35,7 +36,16 @@ const CHOICES: { value: Choice; label: string; detail: string }[] = [
  * get a detailed map billed to their own account. The key lives only in this
  * browser (if they choose) and goes to the server for one request at a time.
  */
-export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDetailed: boolean }) {
+export function DetailedMapPanel({
+  target,
+  isDetailed,
+  onGuestMap,
+}: {
+  target: Target;
+  isDetailed: boolean;
+  /** Guests see their detailed map in this tab only; it isn't saved for others. */
+  onGuestMap?: (architecture: Architecture, summary: string) => void;
+}) {
   const router = useRouter();
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -46,6 +56,7 @@ export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDet
   const [choice, setChoice] = useState<Choice>("fast");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [stage, setStage] = useState("");
 
   // The saved key is read when the panel opens, so the server and browser render the same page first.
   function openPanel() {
@@ -80,21 +91,34 @@ export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDet
     writeSavedChoice(choice);
     setSaved(remember);
     startTransition(async () => {
-      if (target.kind === "guest") {
-        const outcome = await detailGuestMap({ repo: target.repo, branch: target.branch, aiKey: trimmed, claudeChoice: choice });
-        if (!outcome.ok) return setError(outcome.error ?? "Couldn't make the detailed map. Try again.");
-      } else {
-        const outcome = await analyzeProject(target.projectId, { aiKey: trimmed, claudeChoice: choice });
-        if (!outcome.ok) return setError(outcome.error);
-        if (!outcome.architecture.ok) return setError(outcome.architecture.error);
-        if (outcome.architecture.aiNote) {
-          setError(outcome.architecture.aiNote);
-          router.refresh();
-          return;
-        }
+      setStage("Reading the code…");
+      const prepared = await prepareDetailedMap(target);
+      if (!prepared.ok) return setError(prepared.error);
+      // The key goes from this browser straight to the AI provider, never to ArchGit.
+      setStage("Asking the AI… this can take up to 2 minutes.");
+      let reply;
+      try {
+        reply = await callDirect(trimmed, choice, {
+          system: prepared.system,
+          messages: [{ role: "user", content: prepared.prompt }],
+          maxTokens: 16_000,
+          effort: "medium",
+          jsonSchema: prepared.jsonSchema,
+        });
+      } catch (err) {
+        return setError(err instanceof DirectAIError ? err.message : "Couldn't reach the AI. Try again.");
       }
+      if (reply.finishReason !== "complete") {
+        return setError(
+          reply.finishReason === "refused" ? "The AI declined to map this repository." : "The AI's answer was cut off. Try again, or choose Most accurate.",
+        );
+      }
+      setStage("Checking every box and arrow against the code…");
+      const finished = await finishDetailedMap({ ticket: prepared.ticket, text: reply.text, model: reply.model, usage: reply.usage });
+      if (!finished.ok) return setError(finished.error);
       setOpen(false);
-      router.refresh();
+      if (target.kind === "guest") onGuestMap?.(finished.architecture, finished.summary);
+      else router.refresh();
     });
   }
 
@@ -194,8 +218,8 @@ export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDet
       )}
 
       <p className="text-muted-foreground text-xs leading-relaxed">
-        ArchGit sends your key to the AI provider for this map only and never saves it on its servers. Every box and arrow the AI
-        suggests is checked against the real code; anything it can&apos;t prove is dropped or shown dashed as &ldquo;implied&rdquo;.
+        Your key goes straight from this browser to the AI provider. ArchGit&apos;s server never sees it. Every box and arrow the AI
+        suggests is then checked against the real code; anything it can&apos;t prove is dropped or shown dashed as &ldquo;implied&rdquo;.
       </p>
 
       {error ? (
@@ -215,7 +239,7 @@ export function DetailedMapPanel({ target, isDetailed }: { target: Target; isDet
           </Button>
         ) : null}
         {pending ? (
-          <span className="text-muted-foreground text-sm">This can take up to 2 minutes. You&apos;ll see the exact cost when it&apos;s done.</span>
+          <span className="text-muted-foreground text-sm">{stage}</span>
         ) : null}
       </div>
     </form>

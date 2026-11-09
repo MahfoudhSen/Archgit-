@@ -4,10 +4,8 @@ import { headers } from "next/headers";
 import Link from "next/link";
 import { ExternalLink, TriangleAlert } from "lucide-react";
 
-import { DetailedMapPanel } from "@/components/ai/detailed-map-panel";
 import { MapChat } from "@/components/ai/map-chat";
-import { MapCost } from "@/components/ai/map-cost";
-import { ArchitectureMap } from "@/components/architecture/architecture-map";
+import { GuestMapView } from "@/components/explore/guest-map-view";
 import { RememberCodebase } from "@/components/explore/recent-codebases";
 import { Button } from "@/components/ui/button";
 import { parseRepoLink } from "@/lib/github-link";
@@ -70,16 +68,15 @@ export default async function ExploreRepoPage({ params, searchParams }: Props) {
           <ExternalLink className="size-3.5" aria-hidden />
         </a>
       </div>
-      {map.summary ? <p className="text-muted-foreground max-w-3xl text-sm">{map.summary}</p> : null}
-      <MapCost architecture={map.architecture} />
-      {/* When the site pays for detailed maps, visitors don't need their own key. */}
-      {siteMapModel() && map.architecture.source === "ai" ? null : (
-        <DetailedMapPanel
-          target={{ kind: "guest", repo: map.repo, branch: typeof query.branch === "string" ? query.branch : null }}
-          isDetailed={map.architecture.source === "ai"}
-        />
-      )}
-      <ArchitectureMap projectId={`guest:${map.repo}`} architecture={map.architecture} fileUrlBase={commit ? `${map.repoUrl}/blob/${commit}/` : null} />
+      <GuestMapView
+        repo={map.repo}
+        branch={map.branch}
+        architecture={map.architecture}
+        summary={map.summary}
+        fileUrlBase={commit ? `${map.repoUrl}/blob/${commit}/` : null}
+        // When the site pays for detailed maps, visitors don't need their own key.
+        showPanel={!(siteMapModel() && map.architecture.source === "ai")}
+      />
       <MapChat
         target={{ kind: "guest", repo: map.repo, branch: map.branch }}
         siteAI={Boolean(siteMapModel())}
