@@ -22,6 +22,11 @@ export const metadata: Metadata = {
   keywords: ["ArchGit", "architecture map", "code visualization", "GitHub", "codebase map", "software architecture"],
   openGraph: { type: "website", siteName: SITE_NAME, url: "/", title: "ArchGit: see how any codebase works", description: SITE_DESCRIPTION },
   twitter: { card: "summary_large_image", title: "ArchGit: see how any codebase works", description: SITE_DESCRIPTION },
+  // Proves to Google Search Console and Bing that this site is ours: paste their codes into Vercel.
+  verification: {
+    google: process.env.GOOGLE_SITE_VERIFICATION || undefined,
+    other: process.env.BING_SITE_VERIFICATION ? { "msvalidate.01": process.env.BING_SITE_VERIFICATION } : undefined,
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
