@@ -8,11 +8,9 @@ import { parseRepoLink } from "@/lib/github-link";
 import { createClient } from "@/lib/supabase/server";
 import type { Json } from "@/lib/supabase/database.types";
 import { siteMapModel } from "@/server/ai";
-import type { ClaudeChoice } from "@/server/ai/claude";
 import { OwnKeyError } from "@/server/ai/key-error";
-import { BAD_KEY_MESSAGE, modelForOwnKey } from "@/server/ai/own-key";
 import { currentUserId } from "@/server/auth";
-import { answerMapQuestion, type ChatTurn } from "@/server/chat/map-chat";
+import { answerMapQuestion, buildChatPrompt, CHAT_MAX_TOKENS, type ChatPromptInput, type ChatTurn } from "@/server/chat/map-chat";
 import { clientIp, visitorKey } from "@/server/explore/guest-limit";
 import { databaseMapCache, guestGitHubClient } from "@/server/explore/public-map";
 import { createRateLimiter } from "@/server/explore/rate-limit";
@@ -24,7 +22,11 @@ export type ChatReply =
   | { ok: true; answer: string; filesRead: string[]; model: string; tokens: number; costUsd: number | null }
   | { ok: false; error: string; needsKey?: boolean };
 
-// The visitor's own key pays for the AI; this only limits GitHub reads per visitor.
+export type PreparedQuestion =
+  | { ok: true; system: string; messages: ChatTurn[]; filesRead: string[]; maxTokens: number }
+  | { ok: false; error: string };
+
+// Limits GitHub reads per visitor; the AI itself is paid by the visitor's key or the site's.
 const guestQuestions = createRateLimiter(40, 60 * 60 * 1000);
 const ANSWER_TIMEOUT_MS = 90_000;
 
@@ -32,24 +34,14 @@ const historySchema = z
   .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().max(20_000) }))
   .max(40);
 
-/** Answers a question about a mapped codebase. Nothing is saved; the conversation stays in the browser. */
-export async function askAboutCodebase(input: {
-  target: ChatTarget;
-  question: string;
-  history: ChatTurn[];
-  focusNodeId?: string | null;
-  aiKey?: string;
-  claudeChoice?: ClaudeChoice;
-}): Promise<ChatReply> {
+type Question = { target: ChatTarget; question: string; history: ChatTurn[]; focusNodeId?: string | null };
+
+/** The map and a file reader for the codebase being asked about, checked for access. */
+async function loadContext(input: Question): Promise<({ ok: true } & ChatPromptInput) | { ok: false; error: string }> {
   const question = String(input.question ?? "").trim();
   if (!question) return { ok: false, error: "Type a question first." };
   const history = historySchema.safeParse(input.history);
   if (!history.success) return { ok: false, error: "This conversation is too long. Clear it and ask again." };
-
-  const choice = input.claudeChoice === "accurate" ? "accurate" : "fast";
-  const model = input.aiKey ? modelForOwnKey(String(input.aiKey), choice) : siteMapModel();
-  if (input.aiKey && !model) return { ok: false, error: BAD_KEY_MESSAGE, needsKey: true };
-  if (!model) return { ok: false, error: "Add your Claude key to ask questions about this codebase.", needsKey: true };
 
   let repo: string;
   let summary: string;
@@ -81,32 +73,51 @@ export async function askAboutCodebase(input: {
       .eq("id", input.target.projectId)
       .maybeSingle();
     if (!project?.github_repo_full_name) return { ok: false, error: "Project not found." };
-    repo = project.github_repo_full_name;
+    const fullName = project.github_repo_full_name;
+    repo = fullName;
     summary = project.project_summary ?? "";
     architectureJson = project.architecture_state;
     const github = await githubClientFor(userId);
+    const commit = parseArchitecture(architectureJson as Json)?.commitSha;
     readFile = async (path) => {
-      const commit = parseArchitecture(architectureJson as Json)?.commitSha;
       if (!commit) throw new Error("No commit");
-      return github.getFileText(repo, path, commit);
+      return github.getFileText(fullName, path, commit);
     };
   }
 
   const architecture = parseArchitecture(architectureJson as Json);
   if (!architecture) return { ok: false, error: "Map this codebase first, then ask about it." };
+  return {
+    ok: true,
+    architecture,
+    summary,
+    repo,
+    question,
+    history: history.data,
+    focusNodeId: typeof input.focusNodeId === "string" ? input.focusNodeId : null,
+    readFile,
+  };
+}
 
+/**
+ * The prompt for a question, for the browser to send to Claude or OpenAI with
+ * the visitor's own key. The key never comes here.
+ */
+export async function prepareCodebaseQuestion(input: Question): Promise<PreparedQuestion> {
+  const context = await loadContext(input);
+  if (!context.ok) return context;
+  const prompt = await buildChatPrompt(context);
+  return { ok: true, ...prompt, maxTokens: CHAT_MAX_TOKENS };
+}
+
+/** Answers with the site's own AI key, when the site pays for AI. */
+export async function askAboutCodebase(input: Question): Promise<ChatReply> {
+  const model = siteMapModel();
+  if (!model) return { ok: false, error: "Add your Claude key to ask questions about this codebase.", needsKey: true };
+  const context = await loadContext(input);
+  if (!context.ok) return context;
   try {
-    const reply = await answerMapQuestion({
-      model,
-      architecture,
-      summary,
-      repo,
-      question,
-      history: history.data,
-      focusNodeId: typeof input.focusNodeId === "string" ? input.focusNodeId : null,
-      readFile,
-      signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS),
-    });
+    const reply = await answerMapQuestion({ ...context, model, signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS) });
     return {
       ok: true,
       answer: reply.answer,
@@ -116,7 +127,7 @@ export async function askAboutCodebase(input: {
       costUsd: reply.costUsd,
     };
   } catch (error) {
-    if (error instanceof OwnKeyError) return { ok: false, error: error.message, needsKey: true };
+    if (error instanceof OwnKeyError) return { ok: false, error: error.message };
     console.error("Codebase question failed", error instanceof Error ? error.message : error);
     return { ok: false, error: error instanceof Error && error.message.startsWith("The AI") ? error.message : "Couldn't answer that. Try again." };
   }
