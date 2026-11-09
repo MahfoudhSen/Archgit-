@@ -154,6 +154,39 @@
   }
 }
 
+/* Data flowing along lit arrows on the landing page example map. */
+.vp-flow {
+  stroke-dasharray: 3 9;
+  stroke-linecap: round;
+  animation: vp-flow 0.9s linear infinite;
+}
+@keyframes vp-flow {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+/* The landing page recording rises into view as you scroll to it. */
+.vp-scroll-in {
+  opacity: 0;
+  transform: translateY(24px) scale(0.98);
+  transition: opacity 700ms ease, transform 700ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.vp-scroll-in[data-visible="true"] {
+  opacity: 1;
+  transform: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vp-flow {
+    animation: none;
+    stroke-dasharray: none;
+  }
+  .vp-scroll-in {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+}
+
 /* Rendered Markdown in the notes preview. */
 .vp-markdown > * + * { margin-top: 0.75em; }
 .vp-markdown h1 { font-size: 1.5em; font-weight: 600; }
