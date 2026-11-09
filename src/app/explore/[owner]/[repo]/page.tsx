@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ExternalLink, TriangleAlert } from "lucide-react";
 
 import { DetailedMapPanel } from "@/components/ai/detailed-map-panel";
+import { MapChat } from "@/components/ai/map-chat";
 import { MapCost } from "@/components/ai/map-cost";
 import { ArchitectureMap } from "@/components/architecture/architecture-map";
 import { RememberCodebase } from "@/components/explore/recent-codebases";
@@ -79,6 +80,11 @@ export default async function ExploreRepoPage({ params, searchParams }: Props) {
         />
       )}
       <ArchitectureMap projectId={`guest:${map.repo}`} architecture={map.architecture} fileUrlBase={commit ? `${map.repoUrl}/blob/${commit}/` : null} />
+      <MapChat
+        target={{ kind: "guest", repo: map.repo, branch: map.branch }}
+        siteAI={Boolean(siteMapModel())}
+        fileUrlBase={commit ? `${map.repoUrl}/blob/${commit}/` : null}
+      />
     </>
   );
 }
