@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { GitHubTreeEntry } from "@/server/github/client";
-import { planIngestion } from "./plan";
+import { planIngestion, supportRank } from "./plan";
 
 const blob = (path: string, size = 100): GitHubTreeEntry => ({ path, mode: "100644", type: "blob", sha: `sha-${path}`, size });
 
@@ -36,5 +36,14 @@ describe("planIngestion", () => {
   it("honours project ignore rules", () => {
     const plan = planIngestion(tree, { ignorePatterns: ["deep/"], limits: { maxFilesAnalyzed: 100, maxFileSizeKb: 256 } });
     expect(plan.files.map((f) => f.path)).not.toContain("src/deep/nested/util.ts");
+  });
+  it("reads app code before tests, docs and examples when over the limit", () => {
+    const tree = ["tests/a_test.py", "docs/guide.md", "examples/app.py", "src/pkg/core.py", "src/pkg/deep/x.py"].map(
+      (path) => ({ path, mode: "100644", type: "blob", sha: path, size: 10 }) as GitHubTreeEntry,
+    );
+    const plan = planIngestion(tree, { ignorePatterns: [], limits: { maxFilesAnalyzed: 2, maxFileSizeKb: 256 } });
+    expect(plan.files.map((f) => f.path)).toEqual(["src/pkg/core.py", "src/pkg/deep/x.py"]);
+    expect(supportRank("src/app.test.ts")).toBe(1);
+    expect(supportRank("src/latest.ts")).toBe(0);
   });
 });

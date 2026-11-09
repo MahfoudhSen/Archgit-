@@ -171,6 +171,24 @@ describe("buildArchitecture", () => {
     expect(a.edges.find((e) => e.source === "docs:workflows")).toBeUndefined();
   });
 
+  it("splits a one-folder library into its modules and leaves tests and docs off", () => {
+    const files: Record<string, string> = {
+      "fastlib/__init__.py": "from .routing import Router",
+      "fastlib/routing.py": "from .params import Param\nclass Router: ...",
+      "fastlib/params.py": "class Param: ...",
+      "fastlib/encoders.py": "def encode(): ...",
+      "fastlib/security/__init__.py": "",
+      "fastlib/security/oauth2.py": "from ..params import Param",
+      "tests/test_routing.py": "from fastlib.routing import Router",
+      "docs_src/tutorial/app.py": "from fastlib import Router",
+    };
+    const a = build(files, fw());
+    const names = a.nodes.map((n) => n.name);
+    expect(names).toEqual(expect.arrayContaining(["Routing", "Params", "Encoders", "Auth service"]));
+    expect(a.nodes.flatMap((n) => n.files).some((f) => f.startsWith("tests/") || f.startsWith("docs_src/"))).toBe(false);
+    expect(a.edges.some((e) => e.source.endsWith("/routing") && e.target.endsWith("/params"))).toBe(true);
+  });
+
   it("is deterministic", () => {
     const files = { "src/app/page.tsx": 'import x from "../lib/x"', "src/lib/x.ts": "" };
     expect(build(files)).toEqual(build(files));
