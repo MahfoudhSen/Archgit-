@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { Brand } from "@/components/brand";
-import { ArchitecturePreview } from "@/components/marketing/architecture-preview";
+import { HeroVideo } from "@/components/marketing/hero-video";
 import { Reveal } from "@/components/motion/reveal";
 import { Button } from "@/components/ui/button";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
@@ -33,7 +33,7 @@ export default function LandingPage() {
       <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-5 sm:px-8">
         <Brand />
         <nav className="flex items-center gap-2">
-          <Button variant="ghost" asChild>
+          <Button variant="ghost" asChild className="hidden sm:inline-flex">
             <Link href="/explore">Explore as a guest</Link>
           </Button>
           <Button asChild>
@@ -60,8 +60,8 @@ export default function LandingPage() {
             </Button>
           </div>
         </Reveal>
-        <div className="flex justify-center">
-          <ArchitecturePreview />
+        <div className="flex min-w-0 justify-center">
+          <HeroVideo />
         </div>
       </main>
 
