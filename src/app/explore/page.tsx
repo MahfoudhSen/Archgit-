@@ -8,6 +8,7 @@ const EXAMPLES = [
   { repo: "monkeytypegame/monkeytype", about: "A typing test website, in TypeScript" },
   { repo: "pallets/flask", about: "A small Python web framework" },
   { repo: "fastapi/fastapi", about: "A fast Python framework for building APIs" },
+  { repo: "EvanLi/Github-Ranking", about: "A big repo: 1.5 GB of daily data, mapped from its 3 scripts" },
 ];
 
 export default function ExplorePage() {
@@ -22,7 +23,7 @@ export default function ExplorePage() {
         <h2 id="example-codebases" className="text-sm font-medium">
           Try one of these
         </h2>
-        <ul className="grid gap-2 sm:grid-cols-3">
+        <ul className="grid gap-2 sm:grid-cols-2">
           {EXAMPLES.map(({ repo, about }) => (
             <li key={repo}>
               <Link href={`/explore/${repo}`} className="bg-card hover:bg-accent/50 block h-full rounded-lg border px-3 py-2.5 transition-colors">
