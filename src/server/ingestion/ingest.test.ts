@@ -74,7 +74,7 @@ const files: Record<string, string> = {
   "node_modules/next/index.js": "",
 };
 
-function fakeGitHub(options: { sizeKb?: number; extraBytes?: number } = {}) {
+function fakeGitHub(options: { sizeKb?: number; extraBytes?: number; extraFiles?: number } = {}) {
   const fetchImpl = vi.fn(async (input: string | URL | Request) => {
     const url = new URL(String(input));
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
@@ -89,6 +89,8 @@ function fakeGitHub(options: { sizeKb?: number; extraBytes?: number } = {}) {
         tree: [
           ...Object.entries(files).map(([path, text]) => ({ path, mode: "100644", type: "blob", sha: `sha-${path}`, size: text.length })),
           ...(options.extraBytes ? [{ path: "data/huge.csv", mode: "100644", type: "blob", sha: "sha-huge", size: options.extraBytes }] : []),
+          ...Array.from({ length: options.extraFiles ?? 0 }, (_, i) => ({ path: `src/gen/m${i}.ts`, mode: "100644", type: "blob", sha: `g${i}`, size: 200 * 1024 })),
+          ...(options.extraFiles ? [{ path: "data/blob.bin", mode: "100644", type: "blob", sha: "b", size: 400 * 1024 * 1024 }] : []),
         ],
       });
     }
@@ -134,11 +136,18 @@ describe("ingestRepository", () => {
     expect(urls.some((u) => u.includes(".env"))).toBe(false);
   });
 
-  it("refuses repositories over the plan's size limit", async () => {
-    github = fakeGitHub({ extraBytes: 400 * 1024 * 1024 });
+  it("accepts a huge repository whose code is small, and reports its size for reading", async () => {
+    github = fakeGitHub({ extraBytes: 1500 * 1024 * 1024 });
+    const result = await ingestRepository({ userId: "u1", plan: "free", project });
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.details.repoBytes).toBeGreaterThan(1500 * 1024 * 1024);
+  });
+
+  it("refuses repositories whose code alone is too big", async () => {
+    github = fakeGitHub({ extraFiles: 450 });
     const result = await ingestRepository({ userId: "u1", plan: "free", project });
     expect(result.ok).toBe(false);
-    expect(!result.ok && result.error).toMatch(/about 400 MB.*up to 300 MB/);
+    expect(!result.ok && result.error).toMatch(/code alone is too big/);
     expect(db.repository_snapshots![0]).toMatchObject({ status: "failed" });
     expect(db.repository_files ?? []).toHaveLength(0);
   });
