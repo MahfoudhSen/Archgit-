@@ -50,10 +50,24 @@ export function planIngestion(
     kept.push({ path: entry.path, sha: entry.sha, size, language: languageForPath(entry.path) });
   }
 
-  kept.sort((a, b) => a.path.split("/").length - b.path.split("/").length || a.path.localeCompare(b.path));
+  // When there are more files than the plan reads, the code that makes up the
+  // app comes first; tests, docs and examples are read only if there's room.
+  kept.sort(
+    (a, b) =>
+      supportRank(a.path) - supportRank(b.path) ||
+      a.path.split("/").length - b.path.split("/").length ||
+      a.path.localeCompare(b.path),
+  );
   const files = kept.slice(0, options.limits.maxFilesAnalyzed);
   skipped.overLimit = kept.length - files.length;
   files.sort((a, b) => a.path.localeCompare(b.path));
 
   return { files, skipped, totalBytes: files.reduce((sum, file) => sum + file.size, 0) };
+}
+
+const SUPPORT = /(^|\/)(tests?|__tests__|spec|specs|e2e|fixtures?|benchmarks?|docs?|docs_src|documentation|examples?|samples?|\.github)(\/|$)|(^|\/)(test_[^/]*|[^/]*_test\.\w+|[^/]*\.(test|spec)\.\w+)$/i;
+
+/** 1 for tests, docs, examples and CI files; 0 for everything else. */
+export function supportRank(path: string): number {
+  return SUPPORT.test(path) ? 1 : 0;
 }
