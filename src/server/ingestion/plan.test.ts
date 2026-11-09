@@ -19,18 +19,18 @@ describe("planIngestion", () => {
     { path: "link", mode: "120000", type: "blob", sha: "l", size: 10 },
   ];
 
-  it("keeps source, drops secrets, ignored, oversized and symlinks", () => {
+  it("keeps source and big data files, drops secrets, ignored and symlinks", () => {
     const plan = planIngestion(tree, { ignorePatterns: [], limits: { maxFilesAnalyzed: 100, maxFileSizeKb: 256 } });
-    expect(plan.files.map((f) => f.path)).toEqual(["package.json", "src/deep/nested/util.ts", "src/index.ts"]);
-    expect(plan.skipped).toEqual({ ignored: 2, secret: 2, tooLarge: 1, overLimit: 0 });
-    expect(plan.totalBytes).toBe(300);
+    expect(plan.files.map((f) => f.path)).toEqual(["data/huge.json", "package.json", "src/deep/nested/util.ts", "src/index.ts"]);
+    expect(plan.skipped).toEqual({ ignored: 2, secret: 2, tooLarge: 0, overLimit: 0 });
+    expect(plan.totalBytes).toBe(300 + 5 * 1024 * 1024);
     expect(plan.files.find((f) => f.path === "src/index.ts")!.language).toBe("TypeScript");
   });
 
   it("applies the file cap keeping shallow paths first", () => {
     const plan = planIngestion(tree, { ignorePatterns: [], limits: { maxFilesAnalyzed: 2, maxFileSizeKb: 256 } });
     expect(plan.files.map((f) => f.path)).toEqual(["package.json", "src/index.ts"]);
-    expect(plan.skipped.overLimit).toBe(1);
+    expect(plan.skipped.overLimit).toBe(2);
   });
 
   it("honours project ignore rules", () => {
@@ -55,5 +55,14 @@ describe("planIngestion", () => {
     ];
     const plan = planIngestion(tree, { ignorePatterns: [], limits: { maxFilesAnalyzed: 3, maxFileSizeKb: 256 } });
     expect(plan.files.map((f) => f.path)).toContain("source/process.py");
+  });
+  it("keeps big data files on the list, since they're never read", () => {
+    const tree = [
+      { path: "Data/ranking-2026-11-08.csv", mode: "100644", type: "blob", sha: "d", size: 900 * 1024 } as GitHubTreeEntry,
+      { path: "src/huge.ts", mode: "100644", type: "blob", sha: "h", size: 900 * 1024 } as GitHubTreeEntry,
+    ];
+    const plan = planIngestion(tree, { ignorePatterns: [], limits: { maxFilesAnalyzed: 500, maxFileSizeKb: 256 } });
+    expect(plan.files.map((f) => f.path)).toEqual(["Data/ranking-2026-11-08.csv"]);
+    expect(plan.skipped.tooLarge).toBe(1);
   });
 });
