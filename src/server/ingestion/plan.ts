@@ -43,7 +43,9 @@ export function planIngestion(
       continue;
     }
     const size = entry.size ?? 0;
-    if (size > maxBytes) {
+    // Only code is read, so only code is too large to keep. A big data file
+    // (a daily CSV, say) is never opened, but still shows on the map.
+    if (size > maxBytes && CODE.test(entry.path)) {
       skipped.tooLarge += 1;
       continue;
     }
