@@ -3,7 +3,10 @@
  * a detailed map cost. Checked November 2026; the provider's bill is the final
  * word. Longest matching prefix wins, so dated model names still match.
  */
-const PRICES: { prefix: string; input: number; output: number }[] = [
+const PRICES: { prefix: string; input: number; output: number; over100k?: { input: number; output: number } }[] = [
+  { prefix: "claude-haiku-5-5", input: 0.1, output: 0.5, over100k: { input: 0.5, output: 2.5 } },
+  { prefix: "claude-sonnet-5-5", input: 2, output: 10 },
+  { prefix: "claude-opus-5-5", input: 4, output: 20 },
   { prefix: "gpt-6-luna", input: 0.1, output: 0.5 },
   { prefix: "gpt-6-sol", input: 2, output: 10 },
   { prefix: "gpt-5.6-luna", input: 0.2, output: 1.2 },
@@ -17,7 +20,8 @@ export function mapCostUsd(model: string, usage: { inputTokens: number; outputTo
   const name = model.toLowerCase().replace(/^openai\//, "");
   const price = PRICES.filter((p) => name.startsWith(p.prefix)).sort((a, b) => b.prefix.length - a.prefix.length)[0];
   if (!price) return null;
-  return (usage.inputTokens * price.input + usage.outputTokens * price.output) / 1_000_000;
+  const rate = price.over100k && usage.inputTokens > 100_000 ? price.over100k : price;
+  return (usage.inputTokens * rate.input + usage.outputTokens * rate.output) / 1_000_000;
 }
 
 /** "$0.0091" for small amounts, "$1.24" for larger ones. */
