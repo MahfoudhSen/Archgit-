@@ -25,14 +25,14 @@ export function readmeSections(markdown: string): Section[] {
   for (const line of markdown.split("\n")) {
     if (/^\s*(```|~~~)/.test(line)) fence = !fence;
     if (fence) continue;
-    const h2 = line.match(/^##\s+(.+?)\s*#*\s*$/);
+    const h2 = line.match(/^##\s+(.+?)(?:\s+#+)?\s*$/);
     if (h2) {
       current = { title: stripMarkdown(h2[1]!), entries: [], subsections: [] };
       sections.push(current);
       continue;
     }
     if (!current) continue;
-    const h3 = line.match(/^#{3,4}\s+(.+?)\s*#*\s*$/);
+    const h3 = line.match(/^#{3,4}\s+(.+?)(?:\s+#+)?\s*$/);
     if (h3) {
       current.subsections.push(stripMarkdown(h3[1]!));
       continue;
@@ -45,6 +45,8 @@ export function readmeSections(markdown: string): Section[] {
 
 function stripMarkdown(text: string): string {
   return text
+    // Markdown escapes ("C\+\+", "C\#") are for the renderer, not the reader.
+    .replace(/\\([\\`*_{}[\]()#+\-.!|])/g, "$1")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
     .replace(/<[^>]+>/g, "")

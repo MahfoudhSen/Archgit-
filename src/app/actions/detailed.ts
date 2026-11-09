@@ -12,9 +12,8 @@ import { createClient } from "@/lib/supabase/server";
 import type { Json } from "@/lib/supabase/database.types";
 import { AI_MAP_JSON_SCHEMA, AI_MAP_SYSTEM, buildAiMapPrompt, readmePathIn, toArchitecture } from "@/server/architecture/ai-map";
 import { buildArchitecture, staticSummary } from "@/server/architecture/build";
-import { WORKFLOW_PATH } from "@/server/architecture/docs-map";
-import { isParseable } from "@/server/architecture/imports";
-import { extractTarGz, TarLimitError } from "@/server/architecture/tar";
+import { filesForMap, planRead, readRepoCode } from "@/server/architecture/read-code";
+import { TarLimitError } from "@/server/architecture/tar";
 import { signTicket, verifyTicket } from "@/server/architecture/ticket";
 import { currentUserId } from "@/server/auth";
 import { allowGuestAnalysis, clientIp } from "@/server/explore/guest-limit";
@@ -23,7 +22,7 @@ import { GitHubError } from "@/server/github/client";
 import { githubClientFor } from "@/server/github/connection";
 import type { DetectedFramework } from "@/server/ingestion/detect";
 import { stackSummary } from "@/server/ingestion/detect";
-import { archiveByteLimit } from "@/server/ingestion/checkout-size";
+import { checkoutBytes } from "@/server/ingestion/checkout-size";
 import { limitsFor } from "@/server/plans";
 
 /*
@@ -38,8 +37,6 @@ export type DetailTarget = { kind: "guest"; repo: string; branch: string } | { k
 export type PreparedDetail =
   | { ok: true; ticket: string; system: string; prompt: string; jsonSchema: Record<string, unknown> }
   | { ok: false; error: string };
-
-const RESOLVER_CONFIG = /(^|\/)((tsconfig|jsconfig)(\.[\w-]+)?\.json|go\.mod)$/;
 
 function prompt(input: {
   paths: string[];
@@ -125,13 +122,20 @@ export async function prepareDetailedMap(target: DetailTarget): Promise<Prepared
   const limits = limitsFor(profile?.plan === "pro" ? "pro" : "free");
   const paths = files.map((f) => f.path);
   const readmePath = readmePathIn(paths);
-  const wanted = new Set(paths.filter((p) => isParseable(p) || RESOLVER_CONFIG.test(p) || WORKFLOW_PATH.test(p) || p === readmePath));
+  const needed = filesForMap(paths, readmePath);
+  const sizes = new Map(files.map((f) => [f.path, f.size]));
+  const fullName = project.github_repo_full_name;
+  const commitSha = snapshot.commit_sha;
   try {
     const github = await githubClientFor(userId);
-    const contents = await extractTarGz(await github.downloadTarball(project.github_repo_full_name, snapshot.commit_sha), {
-      want: (path) => wanted.has(path),
-      maxUnpackedBytes: archiveByteLimit(limits.maxRepoSizeMb),
-      maxFileBytes: limits.maxFileSizeKb * 1024,
+    const tree = await github.getTree(fullName, commitSha);
+    const sizePlan = planRead({ repoBytes: checkoutBytes(tree.tree), needed: needed.map((path) => ({ path, size: sizes.get(path) ?? 0 })), limits });
+    const contents = await readRepoCode({
+      plan: sizePlan,
+      needed,
+      limits,
+      downloadTarball: () => github.downloadTarball(fullName, commitSha),
+      readFile: (path) => github.getFileText(fullName, path, commitSha),
     });
     const frameworks = (Array.isArray(snapshot.frameworks) ? snapshot.frameworks : []) as unknown as DetectedFramework[];
     const staticMap = buildArchitecture({ files, contents, frameworks, commitSha: snapshot.commit_sha, snapshotId: snapshot.id });
