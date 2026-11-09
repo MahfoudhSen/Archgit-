@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Brand } from "@/components/brand";
 import { ArchitecturePreview } from "@/components/marketing/architecture-preview";
 import { HeroVideo } from "@/components/marketing/hero-video";
+import { SiteFooter } from "@/components/marketing/site-footer";
 import { Reveal } from "@/components/motion/reveal";
 import { Button } from "@/components/ui/button";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
@@ -14,7 +15,8 @@ export const metadata: Metadata = { alternates: { canonical: "/" } };
 const structuredData = {
   "@context": "https://schema.org",
   "@graph": [
-    { "@type": "WebSite", name: SITE_NAME, alternateName: "archgit.com", url: SITE_URL },
+    { "@type": "WebSite", name: SITE_NAME, alternateName: ["Arch Git", "archgit.com"], url: SITE_URL },
+    { "@type": "Organization", name: SITE_NAME, url: SITE_URL, logo: `${SITE_URL}/logo-512.png` },
     {
       "@type": "SoftwareApplication",
       name: SITE_NAME,
@@ -93,6 +95,7 @@ export default function LandingPage() {
           ))}
         </Reveal>
       </section>
+      <SiteFooter />
     </div>
   );
 }
