@@ -13,7 +13,8 @@ import { databaseForOrm, type ExternalService, externalForPackage } from "./exte
 import { extractDataFlows, linkDataFlows, type DataFlows } from "./data-flows";
 import { endpoints, exportedNames, importedNames, leadingComment } from "./code-facts";
 import { buildDocsMap } from "./docs-map";
-import { extractImports } from "./imports";
+import { supportRank } from "@/server/ingestion/plan";
+import { extractImports, isParseable } from "./imports";
 import { commonRoot, detectProjects, projectOf, type RepoProject } from "./projects";
 import { createResolver } from "./resolve";
 
@@ -41,7 +42,54 @@ const MAIN_FILE = /(^|\/)(page|layout|route|index|main|app|server|mod|__init__|s
 const MAX_SYMBOLS = 8;
 const MAX_FILES_PER_NODE = 400;
 
-type Group = Classification & { files: string[]; entries: number; routes: Set<string> };
+type Group = Classification & { files: string[]; entries: number; routes: Set<string>; label?: string };
+
+/** Below this many parts a map says little, so big groups are split by module. */
+const MIN_USEFUL_PARTS = 6;
+const SPLITTABLE: NodeType[] = ["service", "utility", "model", "api", "component"];
+const MODULE_INDEX = /^(index|__init__|mod|main)\.\w+$/;
+
+/**
+ * Libraries and small apps often put everything in one folder, which would
+ * make a one-box map. When a map would have too few parts, large groups are
+ * split into their modules (subfolders, or single files directly inside), so
+ * a package like fastapi/ shows routing, security, dependencies and so on.
+ */
+function splitSparseGroups(groups: Map<string, Group>, fileGroup: Map<string, string>) {
+  if (groups.size >= MIN_USEFUL_PARTS) return;
+  for (const group of [...groups.values()].sort((a, b) => b.files.length - a.files.length)) {
+    if (!SPLITTABLE.includes(group.type) || group.files.length < 4) continue;
+    const dirs = group.files.map((f) => f.split("/").slice(0, -1));
+    let common = dirs[0]!.length;
+    for (const dir of dirs) {
+      let i = 0;
+      while (i < common && dir[i] === dirs[0]![i]) i += 1;
+      common = i;
+    }
+    const buckets = new Map<string, string[]>();
+    for (const file of group.files) {
+      const parts = file.split("/");
+      const rest = parts.slice(common);
+      const segment = rest.length > 1 ? rest[0]! : MODULE_INDEX.test(rest[0]!) ? "" : rest[0]!.replace(/\.[^.]+$/, "");
+      buckets.set(segment, [...(buckets.get(segment) ?? []), file]);
+    }
+    if (buckets.size < 3) continue;
+    groups.delete(group.key);
+    for (const [segment, files] of buckets) {
+      const key = segment ? `${group.key}/${segment}` : group.key;
+      const part: Group = {
+        ...group,
+        key,
+        files,
+        entries: segment ? 0 : group.entries,
+        routes: new Set(),
+        ...(segment ? { label: humanize(segment) || segment } : {}),
+      };
+      groups.set(key, part);
+      for (const file of files) fileGroup.set(file, key);
+    }
+  }
+}
 
 const TYPE_ORDER: NodeType[] = ["page", "component", "state", "api", "auth", "service", "worker", "utility", "model", "database", "external"];
 
@@ -77,6 +125,7 @@ function standaloneClassification(path: string, text: string | undefined, shares
 }
 
 function nodeName(group: Group): string {
+  if (group.label) return group.label;
   const r = group.resource;
   if (group.key.startsWith("script:")) return `${r} script`;
   if (group.key.endsWith(":other")) return OTHER_NAMES[group.type] ?? "Other";
@@ -189,6 +238,7 @@ function capGroups(groups: Map<string, Group>, fileGroup: Map<string, string>) {
     const merged: Group = {
       ...overflow[0]!,
       key,
+      label: undefined,
       resource: "Other",
       files: [],
       entries: 0,
@@ -207,7 +257,11 @@ function capGroups(groups: Map<string, Group>, fileGroup: Map<string, string>) {
 
 function buildOneProject(input: BuildInput, root: string): Architecture {
   const frameworks = new Set(input.frameworks.map((f) => f.name));
-  const paths = input.files.map((f) => f.path);
+  // Tests, docs and examples describe the app rather than make it up, so they
+  // stay off the map unless they're nearly all there is.
+  const allPaths = input.files.map((f) => f.path);
+  const appPaths = allPaths.filter((path) => !supportRank(root ? path.slice(root.length + 1) : path));
+  const paths = appPaths.filter((path) => isParseable(path)).length >= 5 ? appPaths : allPaths;
   const relative = (path: string) => (root ? path.slice(root.length + 1) : path);
 
   // Connections through saved files, found first because they decide which scripts get their own box.
@@ -240,6 +294,7 @@ function buildOneProject(input: BuildInput, root: string): Architecture {
     }
     fileGroup.set(path, classification.key);
   }
+  splitSparseGroups(groups, fileGroup);
   capGroups(groups, fileGroup);
 
   const nodes = new Map<string, ArchitectureNode>();
