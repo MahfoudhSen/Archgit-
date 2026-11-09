@@ -165,16 +165,17 @@ first deploy.
 5. **Domain.** In Vercel, add `archgit.com` and `www.archgit.com` under
    Settings > Domains, then add the DNS records Vercel shows at your registrar.
 
-**Detailed maps for everyone (optional).** Set `OPENAI_API_KEY` in Vercel to
-your own OpenAI key and every new map is detailed automatically with
-`gpt-6-luna`, billed to you (around a cent per new map; cached maps are free).
-Set a monthly budget on the OpenAI platform. Leave it unset and maps come from
+**Detailed maps for everyone (optional).** Set `AI_PROVIDER_KEY` in Vercel to
+your Claude API key (or `OPENAI_API_KEY` to an OpenAI key) and every new map is
+detailed automatically, billed to you. Claude uses `claude-sonnet-5-5` unless
+`AI_MODEL` says otherwise (`claude-haiku-5-5` is about a cent a map). Cached
+maps are free. Set a spend limit in the Claude Console or OpenAI platform. Leave it unset and maps come from
 code analysis, with the own-key option below for anyone who wants more.
 
-**Bring your own OpenAI key.** On any map, people can click **Make a detailed
-map with AI** and paste their own OpenAI secret key. The map is planned with
-`gpt-6-luna` (change it with `OPENAI_MODEL`) and billed to their OpenAI
-account, usually around a cent. The key stays in their browser if they choose
+**Bring your own key.** On any map, people can click **Make a detailed map with
+AI** and paste their own Claude key (choosing Haiku, about a cent, or Sonnet,
+about 15-20 cents) or an OpenAI key (`gpt-6-luna`, change with `OPENAI_MODEL`).
+It's billed to their own account. The key stays in their browser if they choose
 and is sent to the server only for that one request; it is never stored or
 logged, and OpenAI's error messages (which can echo the key) are never shown.
 

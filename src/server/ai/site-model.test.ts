@@ -6,11 +6,13 @@ afterEach(() => {
 });
 
 describe("siteMapModel", () => {
-  it("uses the owner's OpenAI key first", async () => {
+  it("uses the owner's Claude key first, then OpenAI", async () => {
     vi.stubEnv("OPENAI_API_KEY", "sk-proj-abcdefghijklmnopqrstuvwxyz");
     vi.stubEnv("AI_PROVIDER_KEY", "anthropic-key");
-    const { siteMapModel } = await import("./index");
-    expect(siteMapModel()).toMatchObject({ id: "openai" });
+    expect((await import("./index")).siteMapModel()).toMatchObject({ id: "claude" });
+    vi.resetModules();
+    vi.stubEnv("AI_PROVIDER_KEY", "");
+    expect((await import("./index")).siteMapModel()).toMatchObject({ id: "openai" });
   });
 
   it("is off when no key is set", async () => {
@@ -19,4 +21,6 @@ describe("siteMapModel", () => {
     const { siteMapModel } = await import("./index");
     expect(siteMapModel()).toBeNull();
   });
+
+
 });

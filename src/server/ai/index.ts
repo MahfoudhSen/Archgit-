@@ -2,6 +2,7 @@ import "server-only";
 
 import { requireServerEnv, serverEnv } from "@/server/env";
 import { AnthropicProvider } from "./anthropic";
+import { CLAUDE_MAP_MODELS, ClaudeMapModel } from "./claude";
 import { OpenAIMapModel } from "./openai";
 import type { AIProvider } from "./provider";
 
@@ -26,13 +27,13 @@ export function isAIConfigured(): boolean {
 }
 
 /**
- * The model the site pays for to make detailed maps: the owner's OpenAI key
- * if set, else the Anthropic provider, else none (maps come from code
+ * The model the site pays for to make detailed maps: the owner's Claude key
+ * (AI_PROVIDER_KEY) if set, else their OpenAI key, else none (maps come from code
  * analysis, and visitors can still bring their own key).
  */
 export function siteMapModel(): Pick<AIProvider, "generate"> | null {
   const env = serverEnv();
+  if (env.AI_PROVIDER_KEY) return new ClaudeMapModel({ apiKey: env.AI_PROVIDER_KEY, model: env.AI_MODEL || CLAUDE_MAP_MODELS.accurate });
   if (env.OPENAI_API_KEY) return new OpenAIMapModel({ apiKey: env.OPENAI_API_KEY, model: env.OPENAI_MODEL });
-  if (env.AI_PROVIDER_KEY) return getAIProvider();
   return null;
 }
