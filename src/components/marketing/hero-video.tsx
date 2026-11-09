@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 /**
- * A real recording of ArchGit mapping its own code. It rises into view when
+ * A real recording of ArchGit in use: the map, files, notes and details. It rises into view when
  * scrolled to, plays silently while on screen and pauses when it leaves.
  * People who ask for reduced motion see a still frame instead.
  */
@@ -44,21 +44,21 @@ export function HeroVideo() {
         </div>
         <video
           ref={video}
-          className="block aspect-[754/680] w-full"
-          width={754}
-          height={680}
-          poster="/hero/archgit-map-poster.jpg"
+          className="block aspect-[1600/902] w-full"
+          width={1600}
+          height={902}
+          poster="/hero/archgit-tour-poster.jpg"
           muted
           loop
           playsInline
           preload="metadata"
-          aria-label="ArchGit's map of its own code. Pointing at the Settings page lights up every part it uses, from the API down to the database."
+          aria-label="A tour of ArchGit: pointing at parts of a project's map to light up their connections, browsing its files, writing a note and pushing it to GitHub, and opening a part to see its details."
         >
-          <source src="/hero/archgit-map.webm" type="video/webm" />
-          <source src="/hero/archgit-map.mp4" type="video/mp4" />
+          <source src="/hero/archgit-tour.webm" type="video/webm" />
+          <source src="/hero/archgit-tour.mp4" type="video/mp4" />
         </video>
       </div>
-      <figcaption className="text-muted-foreground mt-3 text-center text-sm">ArchGit mapping its own code. Every arrow comes from a real import.</figcaption>
+      <figcaption className="text-muted-foreground mt-3 text-center text-sm">A real project in ArchGit: the map, its files, and notes pushed to GitHub.</figcaption>
     </figure>
   );
 }

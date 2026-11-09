@@ -72,8 +72,8 @@ export default function LandingPage() {
             Here it is on a real app.
           </h2>
           <p className="text-muted-foreground text-pretty">
-            This is ArchGit reading its own code. Point at any part and everything it depends on lights up, from the page
-            down to the database.
+            Point at any part to light up what it connects to, open it to see its files, and write notes as you learn that
+            go straight to your GitHub repository.
           </p>
         </div>
         <HeroVideo />
