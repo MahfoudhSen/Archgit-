@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { LogOut, Settings } from "lucide-react";
+import { LogOut, Settings, BarChart3 } from "lucide-react";
 
 import { signOut } from "@/app/(auth)/actions";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -25,7 +25,17 @@ function initials(name: string) {
   );
 }
 
-export function UserMenu({ name, email, avatarUrl }: { name: string; email: string | null; avatarUrl: string | null }) {
+export function UserMenu({
+  name,
+  email,
+  avatarUrl,
+  showUsage = false,
+}: {
+  name: string;
+  email: string | null;
+  avatarUrl: string | null;
+  showUsage?: boolean;
+}) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -50,6 +60,14 @@ export function UserMenu({ name, email, avatarUrl }: { name: string; email: stri
             Settings
           </Link>
         </DropdownMenuItem>
+        {showUsage ? (
+          <DropdownMenuItem asChild>
+            <Link href="/admin">
+              <BarChart3 />
+              Usage
+            </Link>
+          </DropdownMenuItem>
+        ) : null}
         <DropdownMenuItem asChild>
           <form action={signOut} className="w-full">
             <button type="submit" className="flex w-full items-center gap-2">

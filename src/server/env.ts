@@ -18,6 +18,8 @@ const serverEnvSchema = z.object({
    * automatically and billed to this key; visitors don't need their own.
    */
   OPENAI_API_KEY: z.string().min(1).optional(),
+  /** Comma-separated emails that may open the /admin usage page. */
+  ADMIN_EMAILS: z.string().optional(),
   /** OpenAI model for detailed maps (default gpt-6-luna). */
   OPENAI_MODEL: z.string().optional(),
 });
