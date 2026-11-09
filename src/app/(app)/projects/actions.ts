@@ -1,7 +1,5 @@
 "use server";
 
-import type { ClaudeChoice } from "@/server/ai/claude";
-import { BAD_KEY_MESSAGE, modelForOwnKey } from "@/server/ai/own-key";
 import { revalidatePath } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
 import { z } from "zod";
@@ -217,12 +215,7 @@ export async function connectRepository(_prev: FormState, formData: FormData): P
 
 const ANALYZE_COOLDOWN_MS = 20_000;
 
-export async function analyzeProject(
-  projectId: string,
-  options: { aiKey?: string; claudeChoice?: ClaudeChoice } = {},
-): Promise<AnalysisResult> {
-  const ownModel = options.aiKey !== undefined ? modelForOwnKey(String(options.aiKey), options.claudeChoice === "accurate" ? "accurate" : "fast") : undefined;
-  if (ownModel === null) return { ok: false, error: BAD_KEY_MESSAGE };
+export async function analyzeProject(projectId: string): Promise<AnalysisResult> {
   const viewer = await requireViewer();
   const project = await ownedProject(projectId);
   if (!project) return { ok: false, error: "Project not found." };
@@ -271,7 +264,6 @@ export async function analyzeProject(
     frameworks: details.frameworks,
     languages: details.languages,
     stack: ingestion.stack,
-    ...(ownModel ? { ownModel } : {}),
   });
   revalidatePath(`/projects/${project.id}`, "layout");
 
