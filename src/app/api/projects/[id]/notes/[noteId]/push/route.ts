@@ -4,6 +4,7 @@ import { z } from "zod";
 import { githubErrorResponse } from "@/app/api/github/respond";
 import { createClient } from "@/lib/supabase/server";
 import { currentUserId } from "@/server/auth";
+import { logEvent } from "@/server/events";
 import { GitHubError } from "@/server/github/client";
 import { githubClientFor } from "@/server/github/connection";
 import { pushNote } from "@/server/notes/push";
@@ -52,6 +53,7 @@ export async function POST(request: NextRequest, { params }: Context) {
       .update({ pushed_sha: result.sha, pushed_content: note.content, pushed_at: pushedAt })
       .eq("id", noteId);
     if (error) throw error;
+    logEvent({ name: "note_pushed", signedIn: true });
     return NextResponse.json({ ...result, pushedContent: note.content, pushedAt });
   } catch (error) {
     if (error instanceof GitHubError && error.kind === "forbidden") {

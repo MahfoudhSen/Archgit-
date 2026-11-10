@@ -3,6 +3,7 @@ import "server-only";
 import { mapCostUsd } from "@/lib/ai-pricing";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { serverEnv } from "@/server/env";
+import { EVENT_LABELS, type EventName } from "@/server/events";
 
 /** Only the site owner(s) listed in ADMIN_EMAILS may see usage. */
 export function isAdmin(email: string | null | undefined): boolean {
@@ -24,7 +25,15 @@ export type UsageSummary = {
   notes: { written: number; pushed: number };
   ai: { requests: number; tokens: number; costUsd: number };
   daily: { day: string; signups: number; analyses: number; guestMaps: number }[];
+  /** False until the activity log table exists. */
+  activity: {
+    available: boolean;
+    thisWeek: { name: EventName; label: string; count: number; guests: number }[];
+    recent: { label: string; signedIn: boolean; repo: string | null; detail: string | null; at: string }[];
+  };
 };
+
+const labelFor = (name: string) => EVENT_LABELS[name as EventName] ?? name;
 
 /**
  * Counts only: no names, emails or private repository names. Public
@@ -56,6 +65,8 @@ export async function getUsageSummary(now = new Date()): Promise<UsageSummary> {
     recentSnapshots,
     recentGuestMaps,
     activeRows,
+    weekEvents,
+    recentEvents,
   ] = await Promise.all([
     admin.from("profiles").select("id", count),
     admin.from("profiles").select("id", count).gte("created_at", weekAgo),
@@ -73,7 +84,30 @@ export async function getUsageSummary(now = new Date()): Promise<UsageSummary> {
     admin.from("repository_snapshots").select("created_at").gte("created_at", since).limit(5000),
     admin.from("public_repo_maps").select("updated_at").gte("updated_at", since).limit(5000),
     admin.from("repository_snapshots").select("user_id").gte("created_at", weekAgo).limit(5000),
+    admin.from("site_events").select("name, signed_in").gte("created_at", weekAgo).limit(20000),
+    admin.from("site_events").select("name, signed_in, repo, detail, created_at").order("created_at", { ascending: false }).limit(60),
   ]);
+
+  const weekly = new Map<string, { count: number; guests: number }>();
+  for (const e of weekEvents.data ?? []) {
+    const entry = weekly.get(e.name) ?? { count: 0, guests: 0 };
+    entry.count += 1;
+    if (!e.signed_in) entry.guests += 1;
+    weekly.set(e.name, entry);
+  }
+  const activity = {
+    available: !weekEvents.error && !recentEvents.error,
+    thisWeek: (Object.keys(EVENT_LABELS) as EventName[])
+      .filter((name) => weekly.has(name))
+      .map((name) => ({ name, label: EVENT_LABELS[name], ...weekly.get(name)! })),
+    recent: (recentEvents.data ?? []).map((e) => ({
+      label: labelFor(e.name),
+      signedIn: e.signed_in,
+      repo: e.repo,
+      detail: e.detail,
+      at: e.created_at,
+    })),
+  };
 
   const maps = publicMaps.data ?? [];
   const detailed = (row: { architecture: unknown }) =>
@@ -120,5 +154,6 @@ export async function getUsageSummary(now = new Date()): Promise<UsageSummary> {
     notes: { written: notes.count ?? 0, pushed: pushed.count ?? 0 },
     ai,
     daily: days.map((day) => ({ day, signups: signups.get(day) ?? 0, analyses: runs.get(day) ?? 0, guestMaps: guestRuns.get(day) ?? 0 })),
+    activity,
   };
 }

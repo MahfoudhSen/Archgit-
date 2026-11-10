@@ -12,6 +12,7 @@ import { deleteConnection, githubClientFor } from "@/server/github/connection";
 import { revokeGrant } from "@/server/github/oauth";
 import type { AnalysisResult } from "@/lib/analysis";
 import { analyzeArchitecture } from "@/server/architecture/analyze";
+import { logEvent } from "@/server/events";
 import { ingestRepository } from "@/server/ingestion/ingest";
 import { MAX_CUSTOM_PATTERNS, parseIgnoreRules } from "@/server/ingestion/filters";
 import { requireViewer } from "@/server/session";
@@ -121,6 +122,7 @@ export async function createProjectFromRepository(_prev: FormState, formData: Fo
       .single();
     if (error) return { error: "Could not create the project. Try again." };
     projectId = data.id;
+    logEvent({ name: "project_added", signedIn: true, repo: repo.private ? null : repo.full_name });
     try {
       await linkRepository(viewer.id, projectId, repo.full_name, parsed.data.branch);
     } catch (error) {
@@ -167,6 +169,7 @@ export async function addExternalCodebase(_prev: FormState, formData: FormData):
       .single();
     if (error) return { error: "Could not add that codebase. Try again." };
     projectId = data.id;
+    logEvent({ name: "codebase_added", signedIn: true, repo: repo.private ? null : repo.full_name });
     try {
       await linkRepository(viewer.id, projectId, repo.full_name, branch);
       const { error: markError } = await createAdminClient()
@@ -248,6 +251,7 @@ export async function analyzeProject(projectId: string): Promise<AnalysisResult>
     },
   });
   if (!ingestion.ok) {
+    logEvent({ name: "map_failed", signedIn: true, detail: ingestion.error.slice(0, 120) });
     revalidatePath(`/projects/${project.id}`, "layout");
     return ingestion;
   }
@@ -267,6 +271,11 @@ export async function analyzeProject(projectId: string): Promise<AnalysisResult>
     repoBytes: details.repoBytes,
   });
   revalidatePath(`/projects/${project.id}`, "layout");
+  logEvent(
+    architecture.ok
+      ? { name: "map_made", signedIn: true, detail: `${ingestion.fileCount} files, ${architecture.architecture.nodes.length} parts` }
+      : { name: "map_failed", signedIn: true, detail: architecture.error.slice(0, 120) },
+  );
 
   // Only counts and messages go back to the browser.
   return {

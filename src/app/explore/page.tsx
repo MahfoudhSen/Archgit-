@@ -26,7 +26,7 @@ export default function ExplorePage() {
         <ul className="grid gap-2 sm:grid-cols-2">
           {EXAMPLES.map(({ repo, about }) => (
             <li key={repo}>
-              <Link href={`/explore/${repo}`} className="bg-card hover:bg-accent/50 block h-full rounded-lg border px-3 py-2.5 transition-colors">
+              <Link href={`/explore/${repo}?from=example`} className="bg-card hover:bg-accent/50 block h-full rounded-lg border px-3 py-2.5 transition-colors">
                 <span className="block truncate font-mono text-xs">{repo}</span>
                 <span className="text-muted-foreground mt-1 block text-xs">{about}</span>
               </Link>
