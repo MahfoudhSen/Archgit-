@@ -14,6 +14,12 @@ const rows: Record<string, Record<string, unknown>[]> = {
   ],
   project_notes: [{ id: "n1", pushed_at: "2026-11-08T07:00:00Z" }, { id: "n2", pushed_at: null }],
   ai_usage_events: [{ model: "claude-haiku-5-5", tokens_input: 40_000, tokens_output: 6_000 }],
+  site_events: [
+    { name: "example_opened", signed_in: false, repo: "pallets/flask", detail: null, created_at: "2026-11-08T11:00:00Z" },
+    { name: "guest_map", signed_in: false, repo: "fastapi/fastapi", detail: null, created_at: "2026-11-08T10:00:00Z" },
+    { name: "guest_map", signed_in: true, repo: "fastapi/fastapi", detail: null, created_at: "2026-11-07T10:00:00Z" },
+    { name: "sign_in_new", signed_in: true, repo: null, detail: null, created_at: "2026-11-07T09:00:00Z" },
+  ],
 };
 
 /** Applies the same filters the module uses, over the rows above. */
@@ -56,6 +62,13 @@ describe("usage", () => {
     expect(usage.ai.costUsd).toBeCloseTo(0.007, 6);
     expect(usage.daily).toHaveLength(14);
     expect(usage.daily.at(-1)).toEqual({ day: "2026-11-08", signups: 1, analyses: 1, guestMaps: 1 });
+    expect(usage.activity.available).toBe(true);
+    expect(usage.activity.thisWeek).toEqual([
+      { name: "guest_map", label: "Opened a map as a guest", count: 2, guests: 1 },
+      { name: "example_opened", label: "Clicked an example", count: 1, guests: 1 },
+      { name: "sign_in_new", label: "Signed up with GitHub", count: 1, guests: 0 },
+    ]);
+    expect(usage.activity.recent[0]).toMatchObject({ label: "Clicked an example", repo: "pallets/flask", signedIn: false });
     expect(JSON.stringify(usage)).not.toMatch(/@|user_id/);
   });
 });

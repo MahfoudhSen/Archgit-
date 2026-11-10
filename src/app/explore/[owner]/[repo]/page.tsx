@@ -10,12 +10,14 @@ import { RememberCodebase } from "@/components/explore/recent-codebases";
 import { Button } from "@/components/ui/button";
 import { parseRepoLink } from "@/lib/github-link";
 import { allowGuestAnalysis, clientIp } from "@/server/explore/guest-limit";
+import { currentUserId } from "@/server/auth";
+import { logEvent } from "@/server/events";
 import { databaseMapCache, getPublicMap, guestGitHubClient } from "@/server/explore/public-map";
 
 export const maxDuration = 300;
 
 
-type Props = { params: Promise<{ owner: string; repo: string }>; searchParams: Promise<{ branch?: string | string[] }> };
+type Props = { params: Promise<{ owner: string; repo: string }>; searchParams: Promise<{ branch?: string | string[]; from?: string | string[] }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { owner, repo } = await params;
@@ -39,6 +41,13 @@ export default async function ExploreRepoPage({ params, searchParams }: Props) {
         },
       )
     : ({ ok: false, error: "That isn't a GitHub repository link." } as const);
+
+  const signedIn = Boolean(await currentUserId().catch(() => null));
+  logEvent(
+    map.ok
+      ? { name: query.from === "example" ? "example_opened" : "guest_map", signedIn, repo: map.repo, detail: map.architecture.source === "ai" ? "detailed" : null }
+      : { name: "guest_map_failed", signedIn, repo: parsed?.fullName ?? null, detail: map.error.slice(0, 120) },
+  );
 
   if (!map.ok) {
     return (

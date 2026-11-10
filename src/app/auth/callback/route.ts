@@ -4,6 +4,7 @@ import { GITHUB_LOGIN_SCOPES } from "@/lib/auth/github-scopes";
 import { safeNextPath } from "@/lib/auth/redirect";
 import { createClient } from "@/lib/supabase/server";
 import { GitHubClient } from "@/server/github/client";
+import { logEvent } from "@/server/events";
 import { saveConnection } from "@/server/github/connection";
 
 /** Finishes GitHub sign-in, and keeps the token so the user's repositories work straight away. */
@@ -16,6 +17,9 @@ export async function GET(request: NextRequest) {
     const supabase = await createClient();
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error && data.session) {
+      // A brand-new account was created moments ago.
+      const isNew = Date.now() - new Date(data.session.user.created_at).getTime() < 5 * 60 * 1000;
+      logEvent({ name: isNew ? "sign_in_new" : "sign_in", signedIn: true });
       const token = data.session.provider_token;
       if (token) {
         try {
