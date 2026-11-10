@@ -19,6 +19,15 @@ export default function ExplorePage() {
         <p className="text-muted-foreground text-pretty">Paste a GitHub link to get its architecture map. You don&apos;t need an account.</p>
       </div>
       <AddCodebaseForm action={openCodebase} />
+      <p className="text-muted-foreground text-sm text-pretty">
+        Shortcut: on any GitHub repository, change <span className="text-foreground font-mono">github</span> to{" "}
+        <span className="text-foreground font-mono">archgit</span> in the address. So{" "}
+        <span className="font-mono">github.com/pallets/flask</span> becomes{" "}
+        <Link href="/pallets/flask" className="text-foreground font-mono underline underline-offset-4">
+          archgit.com/pallets/flask
+        </Link>
+        .
+      </p>
       <section aria-labelledby="example-codebases" className="space-y-2">
         <h2 id="example-codebases" className="text-sm font-medium">
           Try one of these
