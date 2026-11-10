@@ -16,6 +16,7 @@ import { filesForMap, planRead, readRepoCode } from "@/server/architecture/read-
 import { TarLimitError } from "@/server/architecture/tar";
 import { signTicket, verifyTicket } from "@/server/architecture/ticket";
 import { currentUserId } from "@/server/auth";
+import { logEvent } from "@/server/events";
 import { allowGuestAnalysis, clientIp } from "@/server/explore/guest-limit";
 import { guestGitHubClient, publicReadError, readPublicCode } from "@/server/explore/public-map";
 import { GitHubError } from "@/server/github/client";
@@ -199,6 +200,7 @@ export async function finishDetailedMap(input: z.input<typeof answerSchema>): Pr
   const { usage, model } = parsed.data;
   mapped.architecture.generation = { model, ...usage, costUsd: mapCostUsd(model, usage), paidBy: "visitor" };
   const summary = mapped.summary || ticket.summary;
+  logEvent({ name: "detailed_map", signedIn: ticket.kind === "project", repo: ticket.kind === "guest" ? ticket.repo : null, detail: model });
 
   if (ticket.kind === "project") {
     const userId = await currentUserId();

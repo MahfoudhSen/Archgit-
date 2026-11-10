@@ -14,6 +14,7 @@ import { answerMapQuestion, buildChatPrompt, CHAT_MAX_TOKENS, type ChatPromptInp
 import { clientIp, visitorKey } from "@/server/explore/guest-limit";
 import { databaseMapCache, guestGitHubClient } from "@/server/explore/public-map";
 import { createRateLimiter } from "@/server/explore/rate-limit";
+import { logEvent } from "@/server/events";
 import { githubClientFor } from "@/server/github/connection";
 
 export type ChatTarget = { kind: "guest"; repo: string; branch: string } | { kind: "project"; projectId: string };
@@ -99,6 +100,12 @@ async function loadContext(input: Question): Promise<({ ok: true } & ChatPromptI
   };
 }
 
+/** Only that a question was asked, never its words; the repository is named for public guest maps. */
+function logQuestion(input: Question, repo: string, paidBy: string) {
+  const guest = input.target.kind === "guest";
+  logEvent({ name: "question", signedIn: !guest, repo: guest ? repo : null, detail: paidBy });
+}
+
 /**
  * The prompt for a question, for the browser to send to Claude or OpenAI with
  * the visitor's own key. The key never comes here.
@@ -107,6 +114,7 @@ export async function prepareCodebaseQuestion(input: Question): Promise<Prepared
   const context = await loadContext(input);
   if (!context.ok) return context;
   const prompt = await buildChatPrompt(context);
+  logQuestion(input, context.repo, "own key");
   return { ok: true, ...prompt, maxTokens: CHAT_MAX_TOKENS };
 }
 
@@ -118,6 +126,7 @@ export async function askAboutCodebase(input: Question): Promise<ChatReply> {
   if (!context.ok) return context;
   try {
     const reply = await answerMapQuestion({ ...context, model, signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS) });
+    logQuestion(input, context.repo, "site key");
     return {
       ok: true,
       answer: reply.answer,

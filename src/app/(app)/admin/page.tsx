@@ -153,6 +153,71 @@ export default async function AdminPage() {
           </CardContent>
         </Card>
 
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">What people did</CardTitle>
+            <CardDescription>
+              Every action, newest first. No names, emails or what anyone typed; repositories are shown only when they&apos;re public.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="grid gap-6 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
+            {!usage.activity.available ? (
+              <p className="text-muted-foreground text-sm lg:col-span-2">
+                The activity log isn&apos;t set up yet. Run the <code>site_events</code> SQL in Supabase, then actions will appear here.
+              </p>
+            ) : (
+              <>
+                <div>
+                  <h3 className="mb-2 text-sm font-medium">Last 7 days</h3>
+                  {usage.activity.thisWeek.length ? (
+                    <ul className="divide-y text-sm">
+                      {usage.activity.thisWeek.map((e) => (
+                        <li key={e.name} className="flex items-baseline justify-between gap-3 py-1.5">
+                          <span className="min-w-0">{e.label}</span>
+                          <span className="shrink-0 tabular-nums">
+                            {e.count}
+                            {e.guests && e.guests !== e.count ? <span className="text-muted-foreground text-xs"> ({e.guests} guests)</span> : null}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-muted-foreground text-sm">Nothing yet this week.</p>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="mb-2 text-sm font-medium">Latest</h3>
+                  {usage.activity.recent.length ? (
+                    <ol className="divide-y text-sm">
+                      {usage.activity.recent.map((e, i) => (
+                        <li key={i} className="flex items-baseline justify-between gap-3 py-1.5">
+                          <span className="min-w-0 truncate">
+                            {e.label}
+                            {e.repo ? (
+                              <>
+                                {" "}
+                                <Link href={`/explore/${e.repo}`} className="font-mono text-xs hover:underline">
+                                  {e.repo}
+                                </Link>
+                              </>
+                            ) : null}
+                            {e.detail ? <span className="text-muted-foreground text-xs"> ({e.detail})</span> : null}
+                          </span>
+                          <span className="text-muted-foreground shrink-0 text-xs">
+                            {e.signedIn ? "signed in" : "guest"}, {timeAgo(e.at)}
+                          </span>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <p className="text-muted-foreground text-sm">No activity yet.</p>
+                  )}
+                </div>
+              </>
+            )}
+          </CardContent>
+        </Card>
+
         <p className="text-muted-foreground text-sm">
           For visits, pages and countries, open your project in Vercel and choose <strong>Analytics</strong>.
         </p>
