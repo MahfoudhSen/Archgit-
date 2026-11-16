@@ -6,6 +6,7 @@ import { Lock, Search } from "lucide-react";
 import type { RepoOption } from "@/app/api/github/repos/route";
 import type { FormState } from "@/app/(app)/projects/actions";
 import { FormMessage, SubmitButton } from "@/components/auth/form-parts";
+import { GitHubProblem, needsReconnect } from "@/components/project/github-problem";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -36,6 +37,7 @@ export function RepoPicker({
   const [selected, setSelected] = useState<RepoOption | null>(null);
   const [branches, setBranches] = useState<Load<string[]> | null>(null);
   const [branch, setBranch] = useState("");
+  const reconnectTo = projectId ? `/projects/${projectId}` : "/projects/new";
 
   useEffect(() => {
     let cancelled = false;
@@ -66,7 +68,11 @@ export function RepoPicker({
     <form action={formAction} className="grid gap-4">
       {projectId ? <input type="hidden" name="projectId" value={projectId} /> : null}
       <input type="hidden" name="repo" value={selected?.fullName ?? ""} />
-      <FormMessage error={state.error ?? state.fieldErrors?.repo} />
+      {needsReconnect(state.error) ? (
+        <GitHubProblem message={state.error!} next={reconnectTo} />
+      ) : (
+        <FormMessage error={state.error ?? state.fieldErrors?.repo} />
+      )}
 
       <div className="grid gap-2">
         <Label htmlFor="repo-search">Repository</Label>
@@ -89,7 +95,7 @@ export function RepoPicker({
               ))}
             </div>
           ) : repos.status === "error" ? (
-            <p className="text-destructive p-3 text-sm">{repos.error}</p>
+            <GitHubProblem message={repos.error} next={reconnectTo} className="p-3" />
           ) : filtered.length === 0 ? (
             <p className="text-muted-foreground p-3 text-sm">No repositories match.</p>
           ) : (
@@ -140,7 +146,7 @@ export function RepoPicker({
               ))}
             </select>
           ) : branches?.status === "error" ? (
-            <p className="text-destructive text-sm">{branches.error}</p>
+            <GitHubProblem message={branches.error} next={reconnectTo} />
           ) : (
             <Skeleton className="h-9" />
           )}

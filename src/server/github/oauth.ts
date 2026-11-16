@@ -36,15 +36,49 @@ export async function exchangeCode({ code, redirectUri }: { code: string; redire
     }),
     cache: "no-store",
   });
-  const body = (await response.json().catch(() => ({}))) as {
-    access_token?: string;
-    scope?: string;
-    error?: string;
-  };
+  const body = (await response.json().catch(() => ({}))) as TokenResponse;
   if (!response.ok || !body.access_token) {
     throw new Error(`GitHub token exchange failed: ${body.error ?? response.status}`);
   }
-  return { accessToken: body.access_token, scopes: (body.scope ?? "").split(/[ ,]+/).filter(Boolean) };
+  return {
+    accessToken: body.access_token,
+    scopes: (body.scope ?? "").split(/[ ,]+/).filter(Boolean),
+    refreshToken: body.refresh_token ?? null,
+    expiresInSeconds: body.expires_in ?? null,
+  };
+}
+
+type TokenResponse = {
+  access_token?: string;
+  refresh_token?: string;
+  expires_in?: number;
+  scope?: string;
+  error?: string;
+};
+
+export type RenewedToken = { accessToken: string; refreshToken: string | null; expiresInSeconds: number | null };
+
+/**
+ * Trades a refresh token for a new access token. GitHub gives these out when
+ * the sign-in app has expiring tokens (GitHub Apps do, by default, every 8
+ * hours). Null when renewal isn't possible, so the person reconnects instead.
+ */
+export async function renewGitHubToken(refreshToken: string, fetchImpl: typeof fetch = fetch): Promise<RenewedToken | null> {
+  const clientId = process.env.GITHUB_CLIENT_ID;
+  const secret = process.env.GITHUB_CLIENT_SECRET;
+  if (!clientId || !secret) return null;
+  const base = (process.env.GITHUB_OAUTH_URL || "https://github.com").replace(/\/$/, "");
+  const response = await fetchImpl(`${base}/login/oauth/access_token`, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify({ client_id: clientId, client_secret: secret, grant_type: "refresh_token", refresh_token: refreshToken }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(15_000),
+  }).catch(() => null);
+  if (!response?.ok) return null;
+  const body = (await response.json().catch(() => ({}))) as TokenResponse;
+  if (!body.access_token) return null;
+  return { accessToken: body.access_token, refreshToken: body.refresh_token ?? null, expiresInSeconds: body.expires_in ?? null };
 }
 
 /** Best-effort: revoke the user's grant so disconnecting really removes access. */

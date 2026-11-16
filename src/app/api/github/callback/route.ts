@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || origin).replace(/\/$/, "");
-    const { accessToken, scopes } = await exchangeCode({ code, redirectUri: `${siteUrl}/api/github/callback` });
+    const { accessToken, scopes, refreshToken, expiresInSeconds } = await exchangeCode({ code, redirectUri: `${siteUrl}/api/github/callback` });
     const viewer = await new GitHubClient(accessToken).viewer();
     await saveConnection({
       userId,
@@ -48,6 +48,8 @@ export async function GET(request: NextRequest) {
       avatarUrl: viewer.avatar_url,
       scopes,
       accessToken,
+      refreshToken,
+      expiresInSeconds,
     });
     return back("connected");
   } catch (error) {

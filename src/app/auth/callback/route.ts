@@ -31,6 +31,7 @@ export async function GET(request: NextRequest) {
             avatarUrl: viewer.avatar_url,
             scopes: GITHUB_LOGIN_SCOPES,
             accessToken: token,
+            refreshToken: data.session.provider_refresh_token ?? null,
           });
         } catch (saveError) {
           // They're still signed in, and can reconnect from Settings.
