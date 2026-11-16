@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { needsReconnect, ReconnectGitHubButton } from "@/components/project/github-problem";
 import Link from "next/link";
 import { ArrowRight, FileCode2, ShieldCheck, TriangleAlert, Workflow } from "lucide-react";
 
@@ -106,7 +107,14 @@ export default async function ProjectOverviewPage({ params, searchParams }: Page
         {latest?.status === "failed" && latest.id !== completed?.id ? (
           <Alert variant="destructive">
             <TriangleAlert />
-            <AlertDescription>The last analysis failed: {latest.error}</AlertDescription>
+            <AlertDescription>
+              The last analysis failed: {latest.error}
+              {needsReconnect(latest.error) ? (
+                <div className="mt-2">
+                  <ReconnectGitHubButton next={`/projects/${project.id}`} />
+                </div>
+              ) : null}
+            </AlertDescription>
           </Alert>
         ) : null}
 
