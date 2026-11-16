@@ -58,15 +58,31 @@ function encodePath(path: string) {
   return path.split("/").map(encodeURIComponent).join("/");
 }
 
+export type GitHubClientOptions = {
+  /**
+   * Called once when GitHub rejects the token (it expired). Returns a fresh
+   * token to retry with, or null to give up.
+   */
+  renewToken?: () => Promise<string | null>;
+};
+
 export class GitHubClient {
   constructor(
-    private readonly token: string | null,
+    private token: string | null,
     private readonly fetchImpl: typeof fetch = fetch,
+    private readonly options: GitHubClientOptions = {},
   ) {}
 
   private async request<T>(
     path: string,
-    init?: { accept?: string; signal?: AbortSignal; as?: "json" | "text" | "stream"; method?: string; body?: unknown },
+    init?: {
+      accept?: string;
+      signal?: AbortSignal;
+      as?: "json" | "text" | "stream";
+      method?: string;
+      body?: unknown;
+      retried?: boolean;
+    },
   ): Promise<T> {
     let response: Response;
     try {
@@ -100,7 +116,14 @@ export class GitHubClient {
     const reset = response.headers.get("x-ratelimit-reset");
     const resetAt = reset ? new Date(Number(reset) * 1000) : undefined;
     if (response.status === 401) {
-      throw new GitHubError("GitHub access has expired or was revoked. Reconnect GitHub.", "unauthorized", 401);
+      if (this.options.renewToken && !init?.retried) {
+        const fresh = await this.options.renewToken().catch(() => null);
+        if (fresh) {
+          this.token = fresh;
+          return this.request<T>(path, { ...init, retried: true });
+        }
+      }
+      throw new GitHubError("Your GitHub connection expired. Reconnect GitHub to continue.", "unauthorized", 401);
     }
     if (response.status === 429 || (response.status === 403 && remaining === "0")) {
       throw new GitHubError("GitHub's rate limit was reached. Try again shortly.", "rate_limited", response.status, resetAt);
