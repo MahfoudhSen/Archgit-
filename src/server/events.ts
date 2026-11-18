@@ -23,6 +23,7 @@ export const EVENT_LABELS = {
   detailed_map: "Made a detailed AI map",
   question: "Asked a question",
   note_pushed: "Pushed a note to GitHub",
+  history_viewed: "Watched a repo's history",
 } as const;
 
 export type EventName = keyof typeof EVENT_LABELS;

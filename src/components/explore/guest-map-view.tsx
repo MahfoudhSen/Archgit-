@@ -47,6 +47,7 @@ export function GuestMapView({
         projectId={`guest:${repo}${map.local ? ":detailed" : ""}`}
         architecture={map.architecture}
         fileUrlBase={fileUrlBase}
+        history={{ kind: "guest", repo, branch }}
       />
     </>
   );

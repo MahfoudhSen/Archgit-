@@ -20,6 +20,7 @@ import {
   Wrench,
 } from "lucide-react";
 
+import type { Era } from "@/lib/architecture/history";
 import type { ArchitectureNode, NodeType } from "@/lib/architecture/types";
 import { NODE_TYPE_LABELS } from "@/lib/architecture/types";
 import { cn } from "@/lib/utils";
@@ -64,6 +65,8 @@ export type ArchNodeData = {
   related: boolean;
   height: number;
   onToggle: (id: string) => void;
+  /** While the history plays: not there yet, just added, or already there. */
+  era?: Era;
 };
 
 export type ArchFlowNode = Node<ArchNodeData, "arch">;
@@ -74,7 +77,7 @@ function shortPath(path: string): string {
 }
 
 export const ArchNode = memo(function ArchNode({ data, selected }: NodeProps<ArchFlowNode>) {
-  const { node, expanded, dimmed, related, height, onToggle } = data;
+  const { node, expanded, dimmed, related, height, onToggle, era } = data;
   const Icon = NODE_ICONS[node.type] ?? Blocks;
   const color = LAYER_COLORS[node.layer];
   const canExpand = node.files.length > 0;
@@ -83,14 +86,22 @@ export const ArchNode = memo(function ArchNode({ data, selected }: NodeProps<Arc
     <div
       data-arch-node
       data-layer={node.layer}
+      data-era={era}
       style={{ height, ["--node-accent" as string]: color }}
       className={cn(
-        "bg-card text-card-foreground relative flex w-[208px] flex-col overflow-hidden rounded-lg border shadow-sm transition-[opacity,border-color,box-shadow] duration-200",
+        "bg-card text-card-foreground relative flex w-[208px] flex-col overflow-hidden rounded-lg border shadow-sm transition-[opacity,border-color,box-shadow,filter] duration-500",
         selected && "border-primary ring-primary/30 ring-[3px]",
         !selected && related && "border-primary/50",
         dimmed && "opacity-35",
+        era === "absent" && "border-dashed opacity-[0.12] shadow-none grayscale",
+        era === "new" && "border-primary ring-primary/40 shadow-primary/30 shadow-lg ring-[3px]",
       )}
     >
+      {era === "new" ? (
+        <span className="bg-primary text-primary-foreground absolute top-1.5 right-1.5 z-10 rounded px-1.5 py-0.5 text-[10px] font-semibold">
+          New
+        </span>
+      ) : null}
       <span aria-hidden className="absolute inset-y-0 left-0 w-[3px]" style={{ background: "var(--node-accent)" }} />
       <Handle type="target" position={Position.Top} className="!size-1.5 !border-0 !bg-transparent" isConnectable={false} />
       <div className="flex items-start gap-2.5 px-3.5 pt-3 pb-2.5">

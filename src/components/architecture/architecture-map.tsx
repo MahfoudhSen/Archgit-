@@ -21,11 +21,13 @@ import { Maximize, Minimize } from "lucide-react";
 
 import { gsap, MOTION_OK, useGSAP } from "@/components/motion/gsap";
 import { edgesToDraw, focusedNode } from "@/lib/architecture/edge-visibility";
+import { eraAt } from "@/lib/architecture/history";
 import { layoutArchitecture, NODE_WIDTH } from "@/lib/architecture/layout";
 import { recallMap, rememberMap } from "@/lib/architecture/map-memory";
 import { type Architecture, edgeText, LAYERS, type LayerId, RELATIONSHIP_LABELS } from "@/lib/architecture/types";
 import { cn } from "@/lib/utils";
 import { type ArchFlowNode, ArchNode, LAYER_COLORS, type LaneFlowNode, LaneNode, nodeHeight } from "./arch-node";
+import { HistoryBar, HistoryButton, type HistoryTarget, useMapHistory } from "./history-bar";
 import { Inspector } from "./inspector";
 
 const nodeTypes: NodeTypes = { arch: ArchNode, lane: LaneNode };
@@ -37,6 +39,8 @@ type Props = {
   architecture: Architecture;
   /** Base for file links, e.g. https://github.com/owner/repo/blob/<sha>/ */
   fileUrlBase: string | null;
+  /** Which repository's history the time slider reads; no slider without it. */
+  history?: HistoryTarget;
 };
 
 /** "best_model.pkl" or "best_model.pkl + 2 more". */
@@ -54,7 +58,7 @@ export function ArchitectureMap(props: Props) {
   );
 }
 
-function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
+function MapCanvas({ projectId, architecture, fileUrlBase, history: historyTarget }: Props) {
   const { fitView } = useReactFlow();
   const scope = useRef<HTMLDivElement>(null);
   // A new analysis is a new map, so it starts fresh.
@@ -74,6 +78,8 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
   const [relayout, setRelayout] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [ready, setReady] = useState(false);
+  const history = useMapHistory(architecture, historyTarget);
+  const view = history.view;
 
   const toggleExpanded = useCallback((id: string) => {
     setRelayout(true);
@@ -174,11 +180,12 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
           dimmed: related !== null && !related.has(node.id) && node.id !== selectedId,
           related: related !== null && related.has(node.id) && node.id !== focusId,
           onToggle: toggleExpanded,
+          era: view ? eraAt(view.timeline.nodes.get(node.id), view.index) : undefined,
         },
       };
     });
     return [...lanes, ...archNodes];
-  }, [layout, visible.nodes, expanded, selectedId, related, focusId, toggleExpanded]);
+  }, [layout, visible.nodes, expanded, selectedId, related, focusId, toggleExpanded, view]);
 
   // Labels only when they stay readable; the inspector lists every relationship.
   const showLabels =
@@ -188,7 +195,8 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
     () =>
       edgesToDraw(visible.edges, focusId)
         .map((edge) => {
-          const active = focusId !== null && (edge.source === focusId || edge.target === focusId);
+          const era = view ? eraAt(view.timeline.edges.get(edge.id), view.index) : undefined;
+          const active = era === "new" || (focusId !== null && (edge.source === focusId || edge.target === focusId));
           const faded = focusId !== null && !active;
           const soft = edge.relationship === "imports";
           const isData = edge.relationship === "shares-data";
@@ -224,12 +232,12 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
               stroke: color,
               strokeWidth: active ? 1.75 : Math.min(1 + edge.weight * 0.08, 1.75),
               strokeDasharray: isData ? "2 5" : edge.inferred || (soft && !active) ? "4 4" : undefined,
-              opacity: faded ? 0.25 : active ? 1 : 0.8,
-              transition: "opacity 200ms, stroke 200ms",
+              opacity: era === "absent" ? 0 : faded ? 0.25 : active ? 1 : 0.8,
+              transition: "opacity 500ms, stroke 300ms",
             },
           };
         }),
-    [visible.edges, focusId, showLabels],
+    [visible.edges, focusId, showLabels, view],
   );
 
   const onNodesChange = useCallback((changes: NodeChange[]) => {
@@ -392,7 +400,15 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
               </button>
             );
           })}
+          {history.available && history.state.status !== "ready" ? (
+            <span className="ml-auto">
+              <HistoryButton onClick={history.open} loading={history.state.status === "loading"} />
+            </span>
+          ) : null}
         </div>
+        {!fullscreen && (history.state.status === "ready" || history.state.status === "error") ? (
+          <HistoryBar history={history} architecture={architecture} />
+        ) : null}
         <div
           ref={scope}
           className={cn(
@@ -467,6 +483,11 @@ function MapCanvas({ projectId, architecture, fileUrlBase }: Props) {
             {fullscreen ? <Minimize className="size-3.5" /> : <Maximize className="size-3.5" />}
             {fullscreen ? "Exit full screen" : "Full screen"}
           </button>
+          {fullscreen && history.state.status === "ready" ? (
+            <div className="absolute bottom-3 left-1/2 z-10 w-[min(40rem,calc(100%-1.5rem))] -translate-x-1/2">
+              <HistoryBar history={history} architecture={architecture} />
+            </div>
+          ) : null}
           {fullscreen && inspector ? (
             <div className="absolute top-14 right-3 bottom-3 z-10 w-80 max-w-[calc(100vw-1.5rem)]">{inspector}</div>
           ) : null}
