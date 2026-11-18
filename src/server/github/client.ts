@@ -48,6 +48,17 @@ export type GitHubTreeEntry = { path: string; mode: string; type: "blob" | "tree
 
 export type GitHubTree = { sha: string; tree: GitHubTreeEntry[]; truncated: boolean };
 
+export type GitHubCommit = {
+  sha: string;
+  commit: { message: string; committer: { date: string } | null; author: { date: string } | null; tree: { sha: string } };
+};
+
+/** The page number of rel="last" in a Link header, or null when there's only one page. */
+export function lastPage(link: string | null): number | null {
+  const match = link?.match(/[?&]page=(\d+)[^>]*>;\s*rel="last"/);
+  return match ? Number(match[1]) : null;
+}
+
 const FULL_NAME = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 export function assertRepoFullName(fullName: string): void {
@@ -78,7 +89,7 @@ export class GitHubClient {
     init?: {
       accept?: string;
       signal?: AbortSignal;
-      as?: "json" | "text" | "stream";
+      as?: "json" | "text" | "stream" | "response";
       method?: string;
       body?: unknown;
       retried?: boolean;
@@ -105,6 +116,7 @@ export class GitHubClient {
 
     if (response.ok) {
       const as = init?.as ?? "json";
+      if (as === "response") return response as T;
       if (as === "stream") {
         if (!response.body) throw new GitHubError("GitHub returned an empty response.", "unavailable");
         return response.body as T;
@@ -182,6 +194,20 @@ export class GitHubClient {
   getBranch(fullName: string, branch: string) {
     assertRepoFullName(fullName);
     return this.request<GitHubBranch>(`/repos/${fullName}/branches/${encodeURIComponent(branch)}`);
+  }
+
+  /**
+   * One page of a branch's history, newest first, and how many pages there
+   * are. With perPage 1 the page number is how far back the commit is.
+   */
+  async commitPage(fullName: string, sha: string, page: number, perPage = 1): Promise<{ commits: GitHubCommit[]; pages: number }> {
+    assertRepoFullName(fullName);
+    const response = await this.request<Response>(
+      `/repos/${fullName}/commits?sha=${encodeURIComponent(sha)}&per_page=${perPage}&page=${page}`,
+      { as: "response" },
+    );
+    const commits = (await response.json()) as GitHubCommit[];
+    return { commits, pages: lastPage(response.headers.get("link")) ?? page };
   }
 
   getTree(fullName: string, sha: string) {
