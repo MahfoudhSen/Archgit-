@@ -91,7 +91,12 @@ export default async function ProjectArchitecturePage({ params }: PageProps<"/pr
       {siteMapModel() && architecture.source === "ai" ? null : (
         <DetailedMapPanel target={{ kind: "project", projectId: project.id }} isDetailed={architecture.source === "ai"} />
       )}
-      <ArchitectureMap projectId={project.id} architecture={architecture} fileUrlBase={fileUrlBase} />
+      <ArchitectureMap
+        projectId={project.id}
+        architecture={architecture}
+        fileUrlBase={fileUrlBase}
+        history={{ kind: "project", projectId: project.id }}
+      />
       <MapChat target={{ kind: "project", projectId: project.id }} siteAI={Boolean(siteMapModel())} fileUrlBase={fileUrlBase} />
     </div>
   );
