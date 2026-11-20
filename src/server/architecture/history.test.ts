@@ -107,3 +107,23 @@ describe("walkthrough", () => {
     expect(walkthroughOrder(loose as Architecture)).toHaveLength(5);
   });
 });
+
+describe("mainPath", () => {
+  it("names a part's only file or shared folder", async () => {
+    const { mainPath } = await import("@/lib/architecture/history");
+    expect(mainPath(["app/orders/page.tsx"])).toBe("app/orders/page.tsx");
+    expect(mainPath(["app/api/orders/route.ts", "app/api/orders/[id]/route.ts"])).toBe("app/api/orders/");
+    expect(mainPath(["web/a.ts", "lib/b.ts"])).toBe("(several folders)");
+    expect(mainPath([])).toBeNull();
+    expect(mainPath(["packages/server/src/handlers/payments/refunds.ts"])).toBe("…/handlers/payments/refunds.ts");
+  });
+});
+
+describe("sideAndKind", () => {
+  it("doesn't repeat a word", async () => {
+    const { sideAndKind } = await import("@/lib/architecture/history");
+    expect(sideAndKind("API", "API")).toEqual({ side: "API", kind: null });
+    expect(sideAndKind("External services", "External")).toEqual({ side: "External services", kind: null });
+    expect(sideAndKind("Frontend", "Page")).toEqual({ side: "Frontend", kind: "Page" });
+  });
+});

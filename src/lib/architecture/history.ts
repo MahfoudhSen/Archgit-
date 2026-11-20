@@ -119,3 +119,37 @@ export function walkthroughTimeline(architecture: Architecture, order = walkthro
   );
   return { nodes, edges };
 }
+
+/**
+ * Where a part lives, in one short line: its only file, or the folder all its
+ * files share ("app/api/orders/"). Long paths keep their end, which names it.
+ */
+export function mainPath(files: string[], max = 30): string | null {
+  if (!files.length) return null;
+  let path: string;
+  if (files.length === 1) {
+    path = files[0]!;
+  } else {
+    const split = files.map((f) => f.split("/").slice(0, -1));
+    const shared: string[] = [];
+    for (let i = 0; split.every((parts) => parts[i] !== undefined && parts[i] === split[0]![i]); i++) shared.push(split[0]![i]!);
+    path = shared.length ? `${shared.join("/")}/` : "(several folders)";
+  }
+  if (path.length <= max) return path;
+  const parts = path.replace(/\/$/, "").split("/");
+  const tail: string[] = [];
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const next = [parts[i]!, ...tail].join("/");
+    if (next.length + 2 > max && tail.length) break;
+    tail.unshift(parts[i]!);
+  }
+  return `…/${tail.join("/")}${path.endsWith("/") ? "/" : ""}`;
+}
+
+/** The side of the app a part is on, and what kind of part it is, without repeating a word: "Frontend page", "API". */
+export function sideAndKind(layerName: string, kindLabel: string): { side: string; kind: string | null } {
+  const a = layerName.toLowerCase();
+  const b = kindLabel.toLowerCase();
+  if (a === b || a.startsWith(b) || b.startsWith(a)) return { side: layerName, kind: null };
+  return { side: layerName, kind: kindLabel };
+}
