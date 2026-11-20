@@ -21,7 +21,7 @@ import { Maximize, Minimize } from "lucide-react";
 
 import { gsap, MOTION_OK, useGSAP } from "@/components/motion/gsap";
 import { edgesToDraw, focusedNode } from "@/lib/architecture/edge-visibility";
-import { eraAt } from "@/lib/architecture/history";
+import { eraAt, walkthroughOrder } from "@/lib/architecture/history";
 import { layoutArchitecture, NODE_WIDTH } from "@/lib/architecture/layout";
 import { recallMap, rememberMap } from "@/lib/architecture/map-memory";
 import { type Architecture, edgeText, LAYERS, type LayerId, RELATIONSHIP_LABELS } from "@/lib/architecture/types";
@@ -79,6 +79,8 @@ function MapCanvas({ projectId, architecture, fileUrlBase, history: historyTarge
   const [fullscreen, setFullscreen] = useState(false);
   const [ready, setReady] = useState(false);
   const history = useMapHistory(architecture, historyTarget);
+  // Reading order for the numbers on the boxes: the same order Watch it grow uses.
+  const stepOf = useMemo(() => new Map(walkthroughOrder(architecture).map((id, i) => [id, i + 1])), [architecture]);
   const view = history.view;
 
 
@@ -182,11 +184,12 @@ function MapCanvas({ projectId, architecture, fileUrlBase, history: historyTarge
           related: related !== null && related.has(node.id) && node.id !== focusId,
           onToggle: toggleExpanded,
           era: view ? eraAt(view.timeline.nodes.get(node.id), view.index, view.mode === "steps") : undefined,
+          step: stepOf.get(node.id),
         },
       };
     });
     return [...lanes, ...archNodes];
-  }, [layout, visible.nodes, expanded, selectedId, related, focusId, toggleExpanded, view]);
+  }, [layout, visible.nodes, expanded, selectedId, related, focusId, toggleExpanded, view, stepOf]);
 
   // Labels only when they stay readable; the inspector lists every relationship.
   const showLabels =
