@@ -4,15 +4,19 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { safeNextPath } from "@/lib/auth/redirect";
+import { callbackOrigin } from "@/lib/auth/site-origin";
 import { publicEnv } from "@/lib/env";
 import { createClient } from "@/lib/supabase/server";
 import { GITHUB_LOGIN_SCOPES } from "@/lib/auth/github-scopes";
 
 async function siteUrl() {
-  const configured = process.env.NEXT_PUBLIC_SITE_URL;
-  if (configured) return configured.replace(/\/$/, "");
   const h = await headers();
-  return h.get("origin") ?? publicEnv().NEXT_PUBLIC_SITE_URL;
+  return callbackOrigin({
+    configured: process.env.NEXT_PUBLIC_SITE_URL,
+    host: h.get("x-forwarded-host") ?? h.get("host"),
+    proto: h.get("x-forwarded-proto"),
+    fallback: h.get("origin") ?? publicEnv().NEXT_PUBLIC_SITE_URL,
+  });
 }
 
 /** GitHub is the only way in: the first visit creates the account, later visits sign back in. */
