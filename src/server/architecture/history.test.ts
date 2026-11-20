@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { eraAt, historyPaths, mapTimeline } from "@/lib/architecture/history";
+import { eraAt, historyPaths, mapTimeline, walkthroughOrder, walkthroughTimeline } from "@/lib/architecture/history";
 import type { Architecture } from "@/lib/architecture/types";
 import { lastPage } from "@/server/github/client";
 import type { GitHubClient } from "@/server/github/client";
@@ -87,5 +87,23 @@ describe("mapTimeline", () => {
     expect(eraAt(timeline.nodes.get("api"), 1)).toBe("absent");
     expect(eraAt(timeline.nodes.get("api"), 2)).toBe("new");
     expect(eraAt(timeline.nodes.get("api"), 3)).toBe("present");
+  });
+});
+
+describe("walkthrough", () => {
+  it("starts where users come in and adds one connected part per step", () => {
+    expect(walkthroughOrder(architecture)).toEqual(["web", "api", "db", "stripe"]);
+  });
+  it("adds each part's connections when both ends are shown", () => {
+    const timeline = walkthroughTimeline(architecture);
+    expect(timeline.nodes.get("web")).toEqual([true, true, true, true]);
+    expect(timeline.nodes.get("stripe")).toEqual([false, false, false, true]);
+    expect(timeline.edges.get("web-api")).toEqual([false, true, true, true]);
+    expect(eraAt(timeline.nodes.get("web"), 0, true)).toBe("new");
+    expect(eraAt(timeline.edges.get("api-db"), 2, true)).toBe("new");
+  });
+  it("covers parts that nothing connects to", () => {
+    const loose = { ...architecture, nodes: [...architecture.nodes, { ...architecture.nodes[0]!, id: "docs", name: "Docs", layer: "external" }] };
+    expect(walkthroughOrder(loose as Architecture)).toHaveLength(5);
   });
 });

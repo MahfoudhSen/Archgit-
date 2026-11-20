@@ -1,4 +1,4 @@
-import type { Architecture } from "./types";
+import { type Architecture, LAYERS } from "./types";
 
 /**
  * Turns "which files existed when" into "which parts and connections existed
@@ -60,8 +60,62 @@ export function mapTimeline(architecture: Architecture, files: Record<string, st
 }
 
 /** Whether a part or connection is missing, just appeared, or was already there at point i. */
-export function eraAt(timeline: boolean[] | undefined, i: number): Era {
+export function eraAt(timeline: boolean[] | undefined, i: number, firstStepIsNew = false): Era {
   if (!timeline || timeline[i] === undefined) return "present";
   if (!timeline[i]) return "absent";
-  return i > 0 && !timeline[i - 1] ? "new" : "present";
+  if (i === 0) return firstStepIsNew ? "new" : "present";
+  return !timeline[i - 1] ? "new" : "present";
+}
+
+/**
+ * The order to build the map up in, one part per step: start where users
+ * come in (the frontend), then keep adding the part most connected to what's
+ * already shown, top layer first. Works for any map, even one pushed in a
+ * single commit.
+ */
+export function walkthroughOrder(architecture: Architecture): string[] {
+  const layerRank = new Map(LAYERS.map((layer, i) => [layer.id, i]));
+  const rank = (id: string) => layerRank.get(byId.get(id)?.layer ?? "external") ?? LAYERS.length;
+  const byId = new Map(architecture.nodes.map((n) => [n.id, n]));
+  const links = new Map<string, Set<string>>(architecture.nodes.map((n) => [n.id, new Set()]));
+  const incoming = new Map<string, number>(architecture.nodes.map((n) => [n.id, 0]));
+  for (const edge of architecture.edges) {
+    if (!byId.has(edge.source) || !byId.has(edge.target) || edge.source === edge.target) continue;
+    links.get(edge.source)!.add(edge.target);
+    links.get(edge.target)!.add(edge.source);
+    incoming.set(edge.target, (incoming.get(edge.target) ?? 0) + 1);
+  }
+  const degree = (id: string) => links.get(id)?.size ?? 0;
+  const shown = new Set<string>();
+  const order: string[] = [];
+  const better = (a: string, b: string, score: (id: string) => number) =>
+    rank(a) - rank(b) || score(b) - score(a) || (byId.get(a)!.name < byId.get(b)!.name ? -1 : 1);
+
+  while (order.length < architecture.nodes.length) {
+    const remaining = architecture.nodes.map((n) => n.id).filter((id) => !shown.has(id));
+    const touching = remaining.filter((id) => [...links.get(id)!].some((other) => shown.has(other)));
+    const shownLinks = (id: string) => [...links.get(id)!].filter((other) => shown.has(other)).length;
+    const pick = touching.length
+      ? // Next to what's shown: closest to the top, with the most links into it.
+        touching.sort((a, b) => better(a, b, shownLinks))[0]!
+      : // A fresh start: an entry point (nothing calls it) near the top, with the most links.
+        remaining.sort((a, b) => (incoming.get(a)! === 0 ? 0 : 1) - (incoming.get(b)! === 0 ? 0 : 1) || better(a, b, degree))[0]!;
+    shown.add(pick);
+    order.push(pick);
+  }
+  return order;
+}
+
+/** A timeline with one step per part, so the map's history view can play the walkthrough. */
+export function walkthroughTimeline(architecture: Architecture, order = walkthroughOrder(architecture)): MapTimeline {
+  const step = new Map(order.map((id, i) => [id, i]));
+  const points = order.length;
+  const nodes = new Map(architecture.nodes.map((n) => [n.id, Array.from({ length: points }, (_, i) => i >= (step.get(n.id) ?? 0))]));
+  const edges = new Map(
+    architecture.edges.map((e) => [
+      e.id,
+      Array.from({ length: points }, (_, i) => i >= (step.get(e.source) ?? 0) && i >= (step.get(e.target) ?? 0)),
+    ]),
+  );
+  return { nodes, edges };
 }
