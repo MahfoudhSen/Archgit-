@@ -10,10 +10,11 @@ import {
   historyPaths,
   type MapTimeline,
   mapTimeline,
+  sideAndKind,
   walkthroughOrder,
   walkthroughTimeline,
 } from "@/lib/architecture/history";
-import { type Architecture, edgeText } from "@/lib/architecture/types";
+import { type Architecture, edgeText, LAYERS, NODE_TYPE_LABELS } from "@/lib/architecture/types";
 
 export type HistoryTarget = { kind: "guest"; repo: string; branch: string } | { kind: "project"; projectId: string };
 
@@ -270,10 +271,25 @@ function StepsBar({
         <p className="mt-0.5 font-medium">
           {node.name}{" "}
           <span className="text-muted-foreground text-xs font-normal">
-            {node.type}, {node.layer}
+            {(() => {
+              const label = sideAndKind(LAYERS.find((l) => l.id === node.layer)?.name ?? node.layer, NODE_TYPE_LABELS[node.type]);
+              return label.kind ? `${label.side} ${label.kind.toLowerCase()}` : label.side;
+            })()}
           </span>
         </p>
         {node.description ? <p className="text-muted-foreground mt-1 line-clamp-2 text-sm">{node.description}</p> : null}
+        {node.files.length ? (
+          <ul className="mt-2 flex flex-wrap gap-1.5" aria-label={`Files in ${node.name}`}>
+            {node.files.slice(0, 4).map((file) => (
+              <li key={file} className="bg-muted max-w-full truncate rounded px-1.5 py-0.5 font-mono text-[11px]" title={file}>
+                {file}
+              </li>
+            ))}
+            {node.fileCount > 4 ? (
+              <li className="text-muted-foreground px-1 py-0.5 text-[11px]">and {node.fileCount - 4} more files</li>
+            ) : null}
+          </ul>
+        ) : null}
       </div>
       {links.length ? (
         <ul className="space-y-0.5 text-sm">

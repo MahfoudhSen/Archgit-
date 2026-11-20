@@ -20,9 +20,9 @@ import {
   Wrench,
 } from "lucide-react";
 
-import type { Era } from "@/lib/architecture/history";
+import { type Era, mainPath, sideAndKind } from "@/lib/architecture/history";
 import type { ArchitectureNode, NodeType } from "@/lib/architecture/types";
-import { NODE_TYPE_LABELS } from "@/lib/architecture/types";
+import { LAYERS, NODE_TYPE_LABELS } from "@/lib/architecture/types";
 import { cn } from "@/lib/utils";
 
 export const NODE_ICONS: Record<NodeType, LucideIcon> = {
@@ -48,7 +48,7 @@ export const LAYER_COLORS: Record<string, string> = {
 };
 
 const FILES_SHOWN = 8;
-const BASE_HEIGHT = 72;
+const BASE_HEIGHT = 96;
 const FILE_ROW = 22;
 
 /** Height the layout reserves for a node, collapsed or with its file list open. */
@@ -67,6 +67,8 @@ export type ArchNodeData = {
   onToggle: (id: string) => void;
   /** While the history plays: not there yet, just added, or already there. */
   era?: Era;
+  /** Reading order: 1 for where to start, the same order Watch it grow uses. */
+  step?: number;
 };
 
 export type ArchFlowNode = Node<ArchNodeData, "arch">;
@@ -77,7 +79,10 @@ function shortPath(path: string): string {
 }
 
 export const ArchNode = memo(function ArchNode({ data, selected }: NodeProps<ArchFlowNode>) {
-  const { node, expanded, dimmed, related, height, onToggle, era } = data;
+  const { node, expanded, dimmed, related, height, onToggle, era, step } = data;
+  const label = sideAndKind(LAYERS.find((l) => l.id === node.layer)?.name ?? node.layer, node.group ?? NODE_TYPE_LABELS[node.type]);
+  // Short enough to fit the box, keeping the end of the path, which names the file.
+  const where = mainPath(node.files, 22);
   const Icon = NODE_ICONS[node.type] ?? Blocks;
   const color = LAYER_COLORS[node.layer];
   const canExpand = node.files.length > 0;
@@ -106,20 +111,29 @@ export const ArchNode = memo(function ArchNode({ data, selected }: NodeProps<Arc
       <Handle type="target" position={Position.Top} className="!size-1.5 !border-0 !bg-transparent" isConnectable={false} />
       <div className="flex items-start gap-2.5 px-3.5 pt-3 pb-2.5">
         <span
-          className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-md"
-          style={{ background: "color-mix(in oklch, var(--node-accent) 16%, transparent)", color: "var(--node-accent)" }}
+          className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold tabular-nums"
+          style={{ background: "color-mix(in oklch, var(--node-accent) 18%, transparent)", color: "var(--node-accent)" }}
+          aria-label={step ? `Step ${step}` : undefined}
+          title={step ? `Read this one ${step === 1 ? "first" : `${step}th`}` : undefined}
         >
-          <Icon className="size-4" />
+          {step ?? <Icon className="size-4" />}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-muted-foreground truncate text-[10px] font-medium tracking-wider uppercase">
-            {node.group ?? NODE_TYPE_LABELS[node.type]}
+          <p className="flex items-center gap-1 truncate text-[11px] font-medium" style={{ color: "var(--node-accent)" }}>
+            <Icon className="size-3 shrink-0" aria-hidden />
+            <span className="truncate">
+              {label.side}
+              {label.kind ? <span className="text-muted-foreground font-normal"> {label.kind}</span> : null}
+            </span>
           </p>
           <p className="truncate text-sm leading-5 font-medium" title={node.name}>
             {node.name}
           </p>
+          <p className="text-foreground/80 truncate font-mono text-[11px] leading-4" title={node.files.length === 1 ? node.files[0] : where ?? undefined}>
+            {where ?? (node.type === "external" ? "Outside service" : "No files")}
+          </p>
           <p className="text-muted-foreground text-xs">
-            {node.detail ?? (node.fileCount ? `${node.fileCount} file${node.fileCount === 1 ? "" : "s"}` : "External service")}
+            {node.detail ?? (node.fileCount ? `${node.fileCount} file${node.fileCount === 1 ? "" : "s"}` : "Not in this repository")}
           </p>
         </div>
         {canExpand ? (
