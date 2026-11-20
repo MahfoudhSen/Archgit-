@@ -4,27 +4,23 @@ import { GitHubIcon } from "@/components/brand";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 
+/**
+ * Connecting GitHub is the same GitHub sign-in used to log in, so it's one
+ * approval with one GitHub app, never a second one.
+ */
 export function ConnectGitHubButton({
   next,
-  configured,
   variant = "default",
 }: {
   next: string;
-  configured: boolean;
+  /** Kept for older callers; sign-in is always available. */
+  configured?: boolean;
   variant?: "default" | "outline";
 }) {
-  if (!configured) {
-    return (
-      <Button variant={variant} disabled title="GitHub sign-in isn't configured on this server yet">
-        <GitHubIcon />
-        Connect GitHub
-      </Button>
-    );
-  }
   return (
     <Button variant={variant} asChild>
-      {/* A plain link: this starts a full-page OAuth redirect. */}
-      <a href={`/api/github/connect?next=${encodeURIComponent(next)}`}>
+      {/* A plain link: this starts a full-page GitHub sign-in. */}
+      <a href={`/auth/reconnect?next=${encodeURIComponent(next)}`}>
         <GitHubIcon />
         Connect GitHub
       </a>
