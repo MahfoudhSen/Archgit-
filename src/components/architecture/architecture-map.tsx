@@ -27,7 +27,7 @@ import { recallMap, rememberMap } from "@/lib/architecture/map-memory";
 import { type Architecture, edgeText, LAYERS, type LayerId, RELATIONSHIP_LABELS } from "@/lib/architecture/types";
 import { cn } from "@/lib/utils";
 import { type ArchFlowNode, ArchNode, LAYER_COLORS, type LaneFlowNode, LaneNode, nodeHeight } from "./arch-node";
-import { HistoryBar, HistoryButton, type HistoryTarget, useMapHistory } from "./history-bar";
+import { HistoryBar, HistoryButtons, type HistoryTarget, useMapHistory } from "./history-bar";
 import { Inspector } from "./inspector";
 
 const nodeTypes: NodeTypes = { arch: ArchNode, lane: LaneNode };
@@ -59,7 +59,7 @@ export function ArchitectureMap(props: Props) {
 }
 
 function MapCanvas({ projectId, architecture, fileUrlBase, history: historyTarget }: Props) {
-  const { fitView } = useReactFlow();
+  const { fitView, fitBounds, getZoom, zoomTo } = useReactFlow();
   const scope = useRef<HTMLDivElement>(null);
   // A new analysis is a new map, so it starts fresh.
   const memoryKey = `${projectId}:${architecture.generatedAt}`;
@@ -80,6 +80,7 @@ function MapCanvas({ projectId, architecture, fileUrlBase, history: historyTarge
   const [ready, setReady] = useState(false);
   const history = useMapHistory(architecture, historyTarget);
   const view = history.view;
+
 
   const toggleExpanded = useCallback((id: string) => {
     setRelayout(true);
@@ -180,7 +181,7 @@ function MapCanvas({ projectId, architecture, fileUrlBase, history: historyTarge
           dimmed: related !== null && !related.has(node.id) && node.id !== selectedId,
           related: related !== null && related.has(node.id) && node.id !== focusId,
           onToggle: toggleExpanded,
-          era: view ? eraAt(view.timeline.nodes.get(node.id), view.index) : undefined,
+          era: view ? eraAt(view.timeline.nodes.get(node.id), view.index, view.mode === "steps") : undefined,
         },
       };
     });
@@ -195,7 +196,7 @@ function MapCanvas({ projectId, architecture, fileUrlBase, history: historyTarge
     () =>
       edgesToDraw(visible.edges, focusId)
         .map((edge) => {
-          const era = view ? eraAt(view.timeline.edges.get(edge.id), view.index) : undefined;
+          const era = view ? eraAt(view.timeline.edges.get(edge.id), view.index, view.mode === "steps") : undefined;
           const active = era === "new" || (focusId !== null && (edge.source === focusId || edge.target === focusId));
           const faded = focusId !== null && !active;
           const soft = edge.relationship === "imports";
@@ -282,6 +283,47 @@ function MapCanvas({ projectId, architecture, fileUrlBase, history: historyTarge
       document.removeEventListener("keydown", onKey);
     };
   }, [fullscreen, exitFullscreen]);
+
+  // While stepping through, the camera zooms in on each new part and what it
+  // connects to, then pulls back to the whole map at the end.
+  const stepFocus = view?.mode === "steps" && view.order ? view.order[view.index] : null;
+  const stepAtEnd = view?.mode === "steps" && view.order ? view.index >= view.order.length - 1 : false;
+  useEffect(() => {
+    if (!stepFocus || !view?.order) return;
+    const shown = new Set(view.order.slice(0, view.index + 1));
+    const ids = stepAtEnd
+      ? [...shown]
+      : [
+          stepFocus,
+          ...architecture.edges.flatMap((e) =>
+            e.source === stepFocus && shown.has(e.target) ? [e.target] : e.target === stepFocus && shown.has(e.source) ? [e.source] : [],
+          ),
+        ];
+    // Work out the box around those parts from the layout, then frame it.
+    const boxes = ids.flatMap((id) => {
+      const position = layout.positions.get(id);
+      const node = architecture.nodes.find((n) => n.id === id);
+      return position && node ? [{ ...position, height: nodeHeight(node, expanded.has(id)) }] : [];
+    });
+    if (!boxes.length) return;
+    const x = Math.min(...boxes.map((b) => b.x));
+    const y = Math.min(...boxes.map((b) => b.y));
+    const bounds = {
+      x,
+      y,
+      width: Math.max(...boxes.map((b) => b.x + NODE_WIDTH)) - x,
+      height: Math.max(...boxes.map((b) => b.y + b.height)) - y,
+    };
+    const frame = requestAnimationFrame(() => {
+      void fitBounds(bounds, { padding: stepAtEnd ? 0.15 : 0.5, duration: 600 }).then(() => {
+        // Don't zoom in past comfortable reading size on a single part.
+        if (getZoom() > 1.1) void zoomTo(1.1, { duration: 200 });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+    // view.index and order are covered by stepFocus and stepAtEnd.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stepFocus, stepAtEnd, fitBounds, layout, architecture]);
 
   // Refit once the canvas has its new size.
   const fittedFullscreen = useRef(fullscreen);
@@ -400,11 +442,7 @@ function MapCanvas({ projectId, architecture, fileUrlBase, history: historyTarge
               </button>
             );
           })}
-          {history.available && history.state.status !== "ready" ? (
-            <span className="ml-auto">
-              <HistoryButton onClick={history.open} loading={history.state.status === "loading"} />
-            </span>
-          ) : null}
+          {history.state.status !== "ready" ? <HistoryButtons history={history} /> : null}
         </div>
         {!fullscreen && (history.state.status === "ready" || history.state.status === "error") ? (
           <HistoryBar history={history} architecture={architecture} />
