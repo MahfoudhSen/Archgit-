@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { GITHUB_LOGIN_SCOPES } from "@/lib/auth/github-scopes";
 import { safeNextPath } from "@/lib/auth/redirect";
+import { callbackOrigin } from "@/lib/auth/site-origin";
 import { createClient } from "@/lib/supabase/server";
 
 /**
@@ -11,7 +12,12 @@ import { createClient } from "@/lib/supabase/server";
 export async function GET(request: NextRequest) {
   const { origin, searchParams } = request.nextUrl;
   const next = safeNextPath(searchParams.get("next"), "/projects/new");
-  const site = (process.env.NEXT_PUBLIC_SITE_URL || origin).replace(/\/$/, "");
+  const site = callbackOrigin({
+    configured: process.env.NEXT_PUBLIC_SITE_URL,
+    host: request.headers.get("x-forwarded-host") ?? request.headers.get("host"),
+    proto: request.headers.get("x-forwarded-proto"),
+    fallback: origin,
+  });
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signInWithOAuth({
     provider: "github",

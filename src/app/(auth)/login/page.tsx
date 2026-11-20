@@ -12,6 +12,7 @@ export const metadata: Metadata = { title: "Sign in" };
 const NOTICES: Record<string, string> = {
   link_invalid: "That sign-in didn't finish. Try again.",
   oauth_failed: "Couldn't start signing in with GitHub. Try again.",
+  denied: "GitHub sign-in was cancelled. Press Sign in with GitHub to try again.",
 };
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
