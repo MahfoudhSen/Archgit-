@@ -4,13 +4,13 @@ import { memo } from "react";
 import { Handle, type Node, type NodeProps, Position } from "@xyflow/react";
 import {
   Blocks,
-  ChevronDown,
+  ChevronRight,
   Cloud,
   Cog,
   Database,
-  FileCode2,
   Layers,
   type LucideIcon,
+  Maximize2,
   Monitor,
   Network,
   Puzzle,
@@ -20,10 +20,19 @@ import {
   Wrench,
 } from "lucide-react";
 
-import { type Era, mainPath, sideAndKind } from "@/lib/architecture/history";
+import { type Era, mainPath } from "@/lib/architecture/history";
+import { MORE_HEIGHT, PART_HEIGHT, PART_WIDTH } from "@/lib/architecture/layout";
+import type { Section, SectionTone } from "@/lib/architecture/overview";
 import type { ArchitectureNode, NodeType } from "@/lib/architecture/types";
-import { LAYERS, NODE_TYPE_LABELS } from "@/lib/architecture/types";
+import { NODE_TYPE_LABELS } from "@/lib/architecture/types";
 import { cn } from "@/lib/utils";
+
+/**
+ * The diagram's three kinds of shape: a part (one component of the app), a
+ * "+N more" box standing for a section's smaller parts, and the section that
+ * contains them. Every part is the same size; the section colour says where
+ * it belongs, and the few central parts get a stronger outline.
+ */
 
 export const NODE_ICONS: Record<NodeType, LucideIcon> = {
   page: Monitor,
@@ -47,155 +56,211 @@ export const LAYER_COLORS: Record<string, string> = {
   external: "var(--layer-external)",
 };
 
-const FILES_SHOWN = 8;
-const BASE_HEIGHT = 96;
-const FILE_ROW = 22;
-
-/** Height the layout reserves for a node, collapsed or with its file list open. */
-export function nodeHeight(node: ArchitectureNode, expanded: boolean): number {
-  if (!expanded || node.files.length === 0) return BASE_HEIGHT;
-  const rows = Math.min(node.files.length, FILES_SHOWN) + (node.fileCount > FILES_SHOWN ? 1 : 0);
-  return BASE_HEIGHT + 12 + rows * FILE_ROW;
-}
-
-export type ArchNodeData = {
-  node: ArchitectureNode;
-  expanded: boolean;
-  dimmed: boolean;
-  related: boolean;
-  height: number;
-  onToggle: (id: string) => void;
-  /** While the history plays: not there yet, just added, or already there. */
-  era?: Era;
-  /** Reading order: 1 for where to start, the same order Watch it grow uses. */
-  step?: number;
+export const TONE_COLORS: Record<SectionTone, string> = {
+  blue: "var(--layer-frontend)",
+  indigo: "var(--layer-api)",
+  teal: "var(--layer-backend)",
+  mint: "var(--layer-data)",
+  amber: "var(--layer-external)",
+  rose: "var(--tone-rose)",
 };
 
-export type ArchFlowNode = Node<ArchNodeData, "arch">;
-
-function shortPath(path: string): string {
-  const parts = path.split("/");
-  return parts.length > 3 ? `…/${parts.slice(-3).join("/")}` : path;
+/** Data stores are drawn as cylinders, like on a whiteboard. */
+function isStore(node: ArchitectureNode): boolean {
+  return (
+    node.type === "database" ||
+    (node.layer === "external" && /\b(db|database|sql|postgres|postgresql|mongo|mongodb|redis|firestore|dynamo|sqlite|supabase)\b/i.test(node.name))
+  );
 }
 
-export const ArchNode = memo(function ArchNode({ data, selected }: NodeProps<ArchFlowNode>) {
-  const { node, expanded, dimmed, related, height, onToggle, era, step } = data;
-  const label = sideAndKind(LAYERS.find((l) => l.id === node.layer)?.name ?? node.layer, node.group ?? NODE_TYPE_LABELS[node.type]);
-  // Short enough to fit the box, keeping the end of the path, which names the file.
-  const where = mainPath(node.files, 22);
+const HIDDEN_HANDLE = "!size-1 !min-h-0 !min-w-0 !border-0 !bg-transparent";
+
+function Handles() {
+  return (
+    <>
+      <Handle type="target" position={Position.Top} className={HIDDEN_HANDLE} isConnectable={false} />
+      <Handle type="source" position={Position.Bottom} className={HIDDEN_HANDLE} isConnectable={false} />
+    </>
+  );
+}
+
+export type PartData = {
+  node: ArchitectureNode;
+  /** The section colour, or the outside-service colour. */
+  color: string;
+  key: boolean;
+  dimmed: boolean;
+  related: boolean;
+  /** While Watch it grow plays: not there yet, just added, or already there. */
+  era?: Era;
+  /** Reading order, the same order Watch it grow uses. */
+  step?: number;
+};
+export type PartFlowNode = Node<PartData, "part">;
+
+export const PartNode = memo(function PartNode({ data, selected }: NodeProps<PartFlowNode>) {
+  const { node, color, key, dimmed, related, era, step } = data;
   const Icon = NODE_ICONS[node.type] ?? Blocks;
-  const color = LAYER_COLORS[node.layer];
-  const canExpand = node.files.length > 0;
+  const external = node.layer === "external";
+  const store = isStore(node);
+  const where = mainPath(node.files, 26);
+  const hint = where ?? (external ? (store ? "Database" : "Outside service") : NODE_TYPE_LABELS[node.type]);
 
   return (
     <div
       data-arch-node
       data-layer={node.layer}
       data-era={era}
-      style={{ height, ["--node-accent" as string]: color }}
+      data-key={key || undefined}
+      style={{ width: PART_WIDTH, height: PART_HEIGHT, ["--tone" as string]: color }}
       className={cn(
-        "bg-card text-card-foreground relative flex w-[208px] flex-col overflow-hidden rounded-lg border shadow-sm transition-[opacity,border-color,box-shadow,filter] duration-500",
-        selected && "border-primary ring-primary/30 ring-[3px]",
-        !selected && related && "border-primary/50",
-        dimmed && "opacity-35",
-        era === "absent" && "border-dashed opacity-[0.12] shadow-none grayscale",
-        era === "new" && "border-primary ring-primary/40 shadow-primary/30 shadow-lg ring-[3px]",
+        "text-card-foreground relative flex items-center gap-3 px-3.5 transition-[opacity,box-shadow,border-color,transform,filter] duration-300",
+        store ? "rounded-[16px/12px]" : "rounded-xl",
+        external
+          ? "border border-dashed bg-[color-mix(in_oklch,var(--tone)_5%,var(--card))] [border-color:color-mix(in_oklch,var(--tone)_55%,transparent)]"
+          : "border bg-[color-mix(in_oklch,var(--tone)_11%,var(--card))] [border-color:color-mix(in_oklch,var(--tone)_42%,transparent)]",
+        key && "border-2 [border-color:var(--tone)] shadow-[0_0_0_4px_color-mix(in_oklch,var(--tone)_12%,transparent)]",
+        "hover:-translate-y-px hover:shadow-md",
+        selected && "ring-primary/70 ring-2 ring-offset-2 ring-offset-[var(--background)]",
+        !selected && related && "[border-color:var(--primary)]",
+        dimmed && "opacity-30",
+        era === "absent" && "scale-95 border-dashed opacity-[0.1] shadow-none grayscale",
+        era === "new" && "ring-primary/60 shadow-primary/25 shadow-lg ring-[3px]",
       )}
     >
+      {store ? (
+        // The top of the cylinder.
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 -top-px h-3 rounded-[50%] border"
+          style={{ borderColor: "color-mix(in oklch, var(--tone) 55%, transparent)" }}
+        />
+      ) : null}
+      <Handles />
+      <span
+        className="grid size-9 shrink-0 place-items-center rounded-lg"
+        style={{ background: "color-mix(in oklch, var(--tone) 20%, transparent)", color: "var(--tone)" }}
+      >
+        <Icon className="size-[18px]" aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className={cn("truncate text-[13.5px] leading-5", key ? "font-semibold" : "font-medium")} title={node.name}>
+          {node.name}
+        </p>
+        <p
+          className="text-muted-foreground truncate font-mono text-[11px] leading-4"
+          title={node.files.length === 1 ? node.files[0] : (where ?? undefined)}
+        >
+          {hint}
+        </p>
+      </div>
+      {step ? (
+        <span
+          className="text-muted-foreground absolute top-1.5 right-2 text-[10px] font-medium tabular-nums"
+          aria-label={`Reading order ${step}`}
+          title={`Reading order: ${step}`}
+        >
+          {step}
+        </span>
+      ) : null}
       {era === "new" ? (
-        <span className="bg-primary text-primary-foreground absolute top-1.5 right-1.5 z-10 rounded px-1.5 py-0.5 text-[10px] font-semibold">
+        <span className="bg-primary text-primary-foreground absolute -top-2.5 right-2 z-10 rounded px-1.5 py-0.5 text-[10px] font-semibold">
           New
         </span>
       ) : null}
-      <span aria-hidden className="absolute inset-y-0 left-0 w-[3px]" style={{ background: "var(--node-accent)" }} />
-      <Handle type="target" position={Position.Top} className="!size-1.5 !border-0 !bg-transparent" isConnectable={false} />
-      <div className="flex items-start gap-2.5 px-3.5 pt-3 pb-2.5">
-        <span
-          className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full text-xs font-semibold tabular-nums"
-          style={{ background: "color-mix(in oklch, var(--node-accent) 18%, transparent)", color: "var(--node-accent)" }}
-          aria-label={step ? `Step ${step}` : undefined}
-          title={step ? `Read this one ${step === 1 ? "first" : `${step}th`}` : undefined}
-        >
-          {step ?? <Icon className="size-4" />}
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1 truncate text-[11px] font-medium" style={{ color: "var(--node-accent)" }}>
-            <Icon className="size-3 shrink-0" aria-hidden />
-            <span className="truncate">
-              {label.side}
-              {label.kind ? <span className="text-muted-foreground font-normal"> {label.kind}</span> : null}
-            </span>
-          </p>
-          <p className="truncate text-sm leading-5 font-medium" title={node.name}>
-            {node.name}
-          </p>
-          <p className="text-foreground/80 truncate font-mono text-[11px] leading-4" title={node.files.length === 1 ? node.files[0] : where ?? undefined}>
-            {where ?? (node.type === "external" ? "Outside service" : "No files")}
-          </p>
-          <p className="text-muted-foreground text-xs">
-            {node.detail ?? (node.fileCount ? `${node.fileCount} file${node.fileCount === 1 ? "" : "s"}` : "Not in this repository")}
-          </p>
-        </div>
-        {canExpand ? (
-          <button
-            type="button"
-            onClick={(event) => {
-              event.stopPropagation();
-              onToggle(node.id);
-            }}
-            aria-expanded={expanded}
-            aria-label={expanded ? `Collapse ${node.name}` : `Show files in ${node.name}`}
-            className="nodrag text-muted-foreground hover:text-foreground hover:bg-accent -mr-1 grid size-6 shrink-0 place-items-center rounded-md"
-          >
-            <ChevronDown className={cn("size-4 transition-transform", expanded && "rotate-180")} />
-          </button>
-        ) : null}
-      </div>
-      {expanded && canExpand ? (
-        <ul className="border-t px-3.5 py-1.5">
-          {node.files.slice(0, FILES_SHOWN).map((file) => (
-            <li
-              key={file}
-              className="text-muted-foreground flex h-[22px] items-center gap-1.5 font-mono text-[11px]"
-              title={file}
-            >
-              <FileCode2 className="size-3 shrink-0" />
-              <span className="truncate">{shortPath(file)}</span>
-            </li>
-          ))}
-          {node.fileCount > FILES_SHOWN ? (
-            <li className="text-muted-foreground flex h-[22px] items-center text-[11px]">
-              +{node.fileCount - FILES_SHOWN} more
-            </li>
-          ) : null}
-        </ul>
-      ) : null}
-      <Handle type="source" position={Position.Bottom} className="!size-1.5 !border-0 !bg-transparent" isConnectable={false} />
     </div>
   );
 });
 
-export type LaneData = { name: string; width: number; height: number; color: string };
-export type LaneFlowNode = Node<LaneData, "lane">;
+export type MoreData = { members: ArchitectureNode[]; color: string; dimmed: boolean; era?: Era };
+export type MoreFlowNode = Node<MoreData, "more">;
 
-/** A labeled background band for one layer. */
-export const LaneNode = memo(function LaneNode({ data }: NodeProps<LaneFlowNode>) {
+/** Stands for a section's smaller parts; clicking it shows them all. */
+export const MoreNode = memo(function MoreNode({ data }: NodeProps<MoreFlowNode>) {
+  const names = data.members.slice(0, 3).map((m) => m.name);
   return (
     <div
-      className="pointer-events-none rounded-xl border border-dashed"
-      style={{
-        width: data.width,
-        height: data.height,
-        background: `color-mix(in oklch, ${data.color} 4%, transparent)`,
-        borderColor: `color-mix(in oklch, ${data.color} 22%, transparent)`,
-      }}
+      data-more-node
+      data-era={data.era}
+      style={{ width: PART_WIDTH, height: MORE_HEIGHT, ["--tone" as string]: data.color }}
+      className={cn(
+        "hover:bg-accent/60 flex cursor-pointer items-center gap-3 rounded-xl border border-dashed px-3.5 transition-[opacity,background-color] duration-300 [border-color:color-mix(in_oklch,var(--tone)_50%,transparent)]",
+        data.dimmed && "opacity-30",
+        data.era === "absent" && "opacity-[0.1]",
+      )}
+      title="Show these parts"
     >
+      <Handles />
       <span
-        className="absolute top-2 left-3 text-[10px] font-medium tracking-wider uppercase"
-        style={{ color: data.color }}
+        className="grid size-7 shrink-0 place-items-center rounded-full text-[11px] font-semibold tabular-nums"
+        style={{ background: "color-mix(in oklch, var(--tone) 18%, transparent)", color: "var(--tone)" }}
       >
-        {data.name}
+        +{data.members.length}
       </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px] font-medium">
+          {data.members.length} more part{data.members.length === 1 ? "" : "s"}
+        </p>
+        <p className="text-muted-foreground truncate text-[11px]">
+          {names.join(", ")}
+          {data.members.length > 3 ? ", …" : ""}
+        </p>
+      </div>
+      <ChevronRight className="text-muted-foreground size-4 shrink-0" aria-hidden />
+    </div>
+  );
+});
+
+export type SectionData = {
+  section: Section;
+  width: number;
+  height: number;
+  color: string;
+  focused: boolean;
+  dimmed: boolean;
+  onFocus: (id: string) => void;
+};
+export type SectionFlowNode = Node<SectionData, "section">;
+
+/** A labeled container around one app or subsystem. */
+export const SectionNode = memo(function SectionNode({ data }: NodeProps<SectionFlowNode>) {
+  const { section, width, height, color, focused } = data;
+  return (
+    <div
+      data-section={section.id}
+      style={{
+        width,
+        height,
+        ["--tone" as string]: color,
+        background: "color-mix(in oklch, var(--tone) 4%, transparent)",
+        borderColor: "color-mix(in oklch, var(--tone) 30%, transparent)",
+      }}
+      className={cn("pointer-events-none relative rounded-2xl border transition-opacity duration-300", data.dimmed && "opacity-40")}
+    >
+      <div className="pointer-events-auto absolute top-0 right-0 left-0 flex h-[34px] items-center gap-2 px-4">
+        <span className="size-2 shrink-0 rounded-full" style={{ background: "var(--tone)" }} aria-hidden />
+        <span className="truncate text-[13px] font-semibold" style={{ color: "var(--tone)" }}>
+          {section.title}
+        </span>
+        {section.folder ? <span className="text-muted-foreground truncate font-mono text-[11px]">{section.folder}</span> : null}
+        <span className="text-muted-foreground ml-auto shrink-0 text-[11px] tabular-nums">
+          {section.nodeIds.length} part{section.nodeIds.length === 1 ? "" : "s"}
+        </span>
+        {!focused ? (
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              data.onFocus(section.id);
+            }}
+            className="nodrag nopan text-muted-foreground hover:text-foreground hover:bg-accent -mr-1.5 grid size-6 shrink-0 place-items-center rounded-md"
+            aria-label={`Open ${section.title} on its own`}
+            title="Open this section on its own"
+          >
+            <Maximize2 className="size-3.5" />
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 });
