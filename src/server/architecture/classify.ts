@@ -1,4 +1,7 @@
+import { humanize } from "@/lib/architecture/humanize";
 import type { LayerId, NodeType } from "@/lib/architecture/types";
+
+export { humanize };
 
 /**
  * Decides which architecture component a file belongs to (spec 20). Rules
@@ -66,42 +69,6 @@ const AUTH_WORD = /(^|[^a-z])(auth|authentication|authorization|login|signin|sig
 
 const SUFFIXES =
   /([._-]?)(controller|controllers|service|services|routes|route|router|routers|handler|handlers|resolver|resolvers|repository|repositories|repo|model|models|resource|views|view|serializer|serializers|urls|api|entity|dto|schema|impl)$/i;
-
-const WORD_CASE: Record<string, string> = {
-  ai: "AI",
-  api: "API",
-  ui: "UI",
-  ux: "UX",
-  db: "DB",
-  sql: "SQL",
-  github: "GitHub",
-  gitlab: "GitLab",
-  oauth: "OAuth",
-  jwt: "JWT",
-  graphql: "GraphQL",
-  openai: "OpenAI",
-  llm: "LLM",
-  sms: "SMS",
-  pdf: "PDF",
-  url: "URL",
-  id: "ID",
-};
-
-export function humanize(value: string): string {
-  const words = value
-    .replace(/\[\.{3}(\w+)\]|\[(\w+)\]/g, "$1$2")
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/[_\-.]+/g, " ")
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((word) => WORD_CASE[word] ?? word);
-  if (!words.length) return "";
-  const first = words[0]!;
-  words[0] = first[0]!.toUpperCase() + first.slice(1);
-  return words.join(" ");
-}
 
 /** "(auth)" -> "auth": the name of the innermost route group, if any. */
 function routeGroup(segments: string[]): string {
@@ -279,6 +246,14 @@ export function classifyFile(path: string, context: ClassifyContext): Classifica
   }
   if (dirs.some((d) => d === "middleware" || d === "middlewares")) {
     return { key: "service:middleware", type: "service", layer: "backend", resource: "Middleware" };
+  }
+
+  // Screens in a file-based router (TanStack Router, Remix, SvelteKit, Vue
+  // Router views): a component file under routes/ is a page users see, not an
+  // endpoint.
+  if (/\.(tsx|jsx|vue|svelte)$/.test(file) && dirs.some((d) => d === "routes" || d === "views" || d === "screens")) {
+    const screen = resourceFrom(path, new Set(["routes", "views", "screens"]));
+    return page(screen || "Home", screen ? `/${slug(screen)}` : "/", true);
   }
 
   // Endpoints: route handlers, controllers, Django views.
