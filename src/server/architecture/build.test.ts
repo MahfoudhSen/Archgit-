@@ -256,3 +256,24 @@ describe("data connections and separate projects", () => {
     expect(a.nodes.every((n) => n.project === undefined)).toBe(true);
   });
 });
+
+describe("separate apps in one repository", () => {
+  it("calls screens in a routes/ folder pages, not endpoints", () => {
+    expect(classifyFile("frontend/src/routes/_layout/admin.tsx", { frameworks: new Set(["React"]) })).toMatchObject({ type: "page", layer: "frontend" });
+    expect(classifyFile("backend/app/api/routes/users.py", { frameworks: new Set() })).toMatchObject({ type: "api" });
+  });
+
+  it("keeps each app's code apart when a part spans both", () => {
+    const files: Record<string, string> = {};
+    for (const name of ["a", "b", "c", "d"]) {
+      files[`frontend/src/components/${name}.tsx`] = "export const x = 1;";
+      files[`backend/app/services/${name}.py`] = "x = 1";
+    }
+    files["frontend/src/lib/auth.ts"] = "export function login() {}";
+    files["backend/app/auth/security.py"] = "def verify(): pass";
+    const map = build(files, fw("React", "FastAPI"));
+    const auth = map.nodes.filter((n) => n.type === "auth");
+    expect(auth).toHaveLength(2);
+    expect(auth.map((n) => n.files[0]!.split("/")[0]).sort()).toEqual(["backend", "frontend"]);
+  });
+});

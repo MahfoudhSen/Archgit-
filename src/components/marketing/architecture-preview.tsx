@@ -139,7 +139,7 @@ export function ArchitecturePreview() {
           {/* Data flowing along the lit arrows. */}
           {active
             ? EDGES.filter(([from, to]) => from === active || to === active).map(([from, to]) => (
-                <path key={`flow-${from}-${to}`} d={edgePath(from, to)} fill="none" strokeWidth="2.5" className="vp-flow stroke-primary" />
+                <path key={`flow-${from}-${to}`} d={edgePath(from, to)} fill="none" strokeWidth="2.5" className="vp-flow-dots stroke-primary" />
               ))
             : null}
 

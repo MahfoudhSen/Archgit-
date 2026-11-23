@@ -11,6 +11,10 @@ export type MapMemory = {
   /** The project being shown when a repository holds several; null means all of them. */
   project: string | null;
   viewport: { x: number; y: number; zoom: number } | null;
+  /** Sections showing all their parts. */
+  openSections?: string[];
+  /** The section opened on its own, if any. */
+  focusSection?: string | null;
 };
 
 const memories = new Map<string, MapMemory>();

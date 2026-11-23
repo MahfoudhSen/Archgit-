@@ -55,6 +55,39 @@ const MODULE_INDEX = /^(index|__init__|mod|main)\.\w+$/;
  * split into their modules (subfolders, or single files directly inside), so
  * a package like fastapi/ shows routing, security, dependencies and so on.
  */
+/**
+ * A repository holding separate apps side by side (frontend/ and backend/)
+ * keeps each app's code apart: a part whose files span both, like login code
+ * on each side, becomes one part per app, so the map never draws the backend
+ * depending on frontend code.
+ */
+function splitByApp(groups: Map<string, Group>, fileGroup: Map<string, string>): void {
+  const appOf = (path: string) => (path.includes("/") ? path.split("/")[0]! : null);
+  const counts = new Map<string, number>();
+  for (const path of fileGroup.keys()) {
+    const app = appOf(path);
+    if (app) counts.set(app, (counts.get(app) ?? 0) + 1);
+  }
+  const apps = new Set([...counts].filter(([, count]) => count >= 5).map(([app]) => app));
+  if (apps.size < 2) return;
+  for (const [key, group] of [...groups]) {
+    const byApp = new Map<string, string[]>();
+    for (const file of group.files) {
+      const app = appOf(file);
+      const bucket = app && apps.has(app) ? app : "";
+      byApp.set(bucket, [...(byApp.get(bucket) ?? []), file]);
+    }
+    const named = [...byApp.keys()].filter(Boolean);
+    if (named.length < 2) continue;
+    groups.delete(key);
+    for (const [app, files] of byApp) {
+      const appKey = app ? `${key}~${app}` : key;
+      groups.set(appKey, { ...group, key: appKey, files, entries: Math.max(0, Math.round((group.entries * files.length) / group.files.length)), routes: new Set(group.routes) });
+      for (const file of files) fileGroup.set(file, appKey);
+    }
+  }
+}
+
 function splitSparseGroups(groups: Map<string, Group>, fileGroup: Map<string, string>) {
   if (groups.size >= MIN_USEFUL_PARTS) return;
   for (const group of [...groups.values()].sort((a, b) => b.files.length - a.files.length)) {
@@ -294,6 +327,7 @@ function buildOneProject(input: BuildInput, root: string): Architecture {
     }
     fileGroup.set(path, classification.key);
   }
+  splitByApp(groups, fileGroup);
   splitSparseGroups(groups, fileGroup);
   capGroups(groups, fileGroup);
 
