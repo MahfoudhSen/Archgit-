@@ -85,7 +85,7 @@ const edgeSchema = z.object({
 });
 
 /** Bumped when maps gain detail, so saved guest maps are made again. */
-export const MAP_REVISION = 6;
+export const MAP_REVISION = 7;
 
 export const architectureSchema = z.object({
   version: z.literal(1),
