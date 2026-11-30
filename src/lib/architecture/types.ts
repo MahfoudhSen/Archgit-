@@ -63,6 +63,8 @@ const nodeSchema = z.object({
   highlights: z.array(z.string().max(80)).max(12).optional(),
   /** A short line shown on the box in place of the file count, e.g. "42 entries". */
   detail: z.string().max(40).optional(),
+  /** Holds the repository's supporting files (tests, docs, config…) rather than app code. */
+  support: z.boolean().optional(),
 });
 
 const edgeSchema = z.object({

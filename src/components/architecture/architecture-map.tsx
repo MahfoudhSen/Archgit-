@@ -21,6 +21,7 @@ import { ArrowLeft, FolderTree, Maximize, Minimize } from "lucide-react";
 
 import { gsap, MOTION_OK, useGSAP } from "@/components/motion/gsap";
 import { focusedNode } from "@/lib/architecture/edge-visibility";
+import { placeEveryFile } from "@/lib/architecture/all-files";
 import { type Era, eraAt, walkthroughOrder } from "@/lib/architecture/history";
 import { bezierPoint, layoutDiagram } from "@/lib/architecture/layout";
 import { recallMap, rememberMap } from "@/lib/architecture/map-memory";
@@ -66,7 +67,9 @@ export function ArchitectureMap(props: Props) {
   );
 }
 
-function MapCanvas({ projectId, architecture, fileUrlBase, history: historyTarget }: Props) {
+function MapCanvas({ projectId, architecture: given, fileUrlBase, history: historyTarget }: Props) {
+  // Maps saved before every file had a place get theirs here.
+  const architecture = useMemo(() => placeEveryFile(given), [given]);
   const { fitView, fitBounds, getZoom, zoomTo } = useReactFlow();
   const scope = useRef<HTMLDivElement>(null);
   // A new analysis is a new map, so it starts fresh.
