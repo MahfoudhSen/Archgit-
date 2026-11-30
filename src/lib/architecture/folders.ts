@@ -1,5 +1,5 @@
-import { supportFolder } from "./all-files";
-import type { Architecture } from "./types";
+import { type FileSignal, folderLanes } from "./lanes";
+import type { Architecture, ArchitectureNode } from "./types";
 
 /**
  * The repository as its folders, for the Folders view: every folder that holds
@@ -54,6 +54,9 @@ export type FolderGraph = {
 
 export const DIR_PREFIX = "dir:";
 
+/** Outside services, and databases the code talks to that have no files of their own. */
+export const isService = (node: ArchitectureNode) => node.layer === "external" || (node.type === "database" && !node.files.length);
+
 export const dirOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
 export const folderIdOf = (path: string) => `${DIR_PREFIX}${dirOf(path)}`;
 
@@ -66,45 +69,6 @@ export function buildFolderGraph(architecture: Architecture): FolderGraph {
     const dir = dirOf(file);
     byDir.set(dir, [...(byDir.get(dir) ?? []), file]);
   }
-
-  // Each file's role, from the part of the app it belongs to: frontend, API,
-  // backend (data included), or docs and setup for project-wide files.
-  const roleOf = new Map<string, LaneId>();
-  for (const node of architecture.nodes) {
-    if (node.layer === "external") continue;
-    let role: LaneId;
-    if (!node.support) role = node.layer === "frontend" ? "frontend" : node.layer === "api" ? "api" : "backend";
-    else if (node.id.slice(node.id.indexOf(":") + 1).startsWith("docs")) role = "docs";
-    else if (supportFolder(node)) role = node.layer === "frontend" ? "frontend" : node.layer === "api" ? "api" : "backend";
-    else role = "docs";
-    for (const file of node.files) if (!roleOf.has(file)) roleOf.set(file, role);
-  }
-  const laneOf = (list: string[]): LaneId => {
-    const counts = new Map<LaneId, number>();
-    for (const file of list) {
-      const role = roleOf.get(file) ?? "docs";
-      counts.set(role, (counts.get(role) ?? 0) + 1);
-    }
-    return [...counts].sort((x, y) => y[1] - x[1] || LANE_ORDER.indexOf(x[0]) - LANE_ORDER.indexOf(y[0]))[0]?.[0] ?? "docs";
-  };
-
-  const folders: FolderBox[] = [...byDir]
-    .sort((x, y) => x[0].localeCompare(y[0]))
-    .map(([dir, list]) => ({ id: `${DIR_PREFIX}${dir}`, dir, files: [...list].sort((x, y) => x.localeCompare(y)), sectionId: laneId(laneOf(list)) }));
-
-  // Outside services the code talks to, in their own lane.
-  const services: ServiceBox[] = architecture.nodes
-    .filter((n) => n.layer === "external")
-    .map((n) => ({ id: `${SERVICE_PREFIX}${n.id}`, name: n.name, description: n.description, store: n.type === "database" }));
-
-  // The five lanes are always there, in the order a request travels.
-  const sections: FolderSection[] = LANE_ORDER.map((lane) => ({
-    id: laneId(lane),
-    title: LANE_TITLES[lane],
-    lane,
-    folderIds: folders.filter((f) => f.sectionId === laneId(lane)).map((f) => f.id),
-    serviceIds: lane === "external" ? services.map((x) => x.id) : [],
-  }));
 
   // File-to-file imports.
   const imports = new Map<string, string[]>();
@@ -120,6 +84,35 @@ export function buildFolderGraph(architecture: Architecture): FolderGraph {
       usedBy.set(b, [...(usedBy.get(b) ?? []), a]);
     }
   }
+
+  // What is known about each file, from the part of the app it belongs to.
+  const signals = new Map<string, FileSignal>();
+  for (const node of architecture.nodes) {
+    if (node.layer === "external") continue;
+    const signal: FileSignal = node.support
+      ? { kind: node.id.slice(node.id.indexOf(":") + 1).split("@")[0] }
+      : { part: node.layer === "frontend" ? "frontend" : node.layer === "api" ? "api" : "backend" };
+    for (const file of node.files) if (!signals.has(file)) signals.set(file, signal);
+  }
+  const lanes = folderLanes(byDir, signals, imports, usedBy);
+
+  const folders: FolderBox[] = [...byDir]
+    .sort((x, y) => x[0].localeCompare(y[0]))
+    .map(([dir, list]) => ({ id: `${DIR_PREFIX}${dir}`, dir, files: [...list].sort((x, y) => x.localeCompare(y)), sectionId: laneId(lanes.get(dir) ?? "docs") }));
+
+  // Outside services the code talks to, in their own lane.
+  const services: ServiceBox[] = architecture.nodes
+    .filter(isService)
+    .map((n) => ({ id: `${SERVICE_PREFIX}${n.id}`, name: n.name, description: n.description, store: n.type === "database" }));
+
+  // The five lanes are always there, in the order a request travels.
+  const sections: FolderSection[] = LANE_ORDER.map((lane) => ({
+    id: laneId(lane),
+    title: LANE_TITLES[lane],
+    lane,
+    folderIds: folders.filter((f) => f.sectionId === laneId(lane)).map((f) => f.id),
+    serviceIds: lane === "external" ? services.map((x) => x.id) : [],
+  }));
 
   // Folder arrows: from the file imports, or for older maps from the parts' connections.
   const weights = new Map<string, FolderEdge>();
@@ -155,7 +148,7 @@ export function buildFolderGraph(architecture: Architecture): FolderGraph {
     for (const edge of architecture.edges) {
       const target = byId.get(edge.target);
       const source = byId.get(edge.source);
-      if (target?.layer !== "external" || !source?.files.length) continue;
+      if (!target || !isService(target) || !source?.files.length) continue;
       const counts = new Map<string, number>();
       for (const file of source.files) counts.set(folderIdOf(file), (counts.get(folderIdOf(file)) ?? 0) + 1);
       const from = [...counts].sort((x, y) => y[1] - x[1])[0]?.[0];

@@ -16,6 +16,7 @@ const JS_RESOLVE_SUFFIXES = [
   ".cjs",
   ".vue",
   ".svelte",
+  ".d.ts",
   "/index.ts",
   "/index.tsx",
   "/index.js",
@@ -166,8 +167,10 @@ export function createResolver(input: ResolverInput) {
       const hit = tryJs(join(specifier));
       return hit ? { kind: "internal", paths: [hit] } : { kind: "none" };
     }
-    const config = aliasConfigs.find(({ dir }) => !dir || from === dir || from.startsWith(`${dir}/`));
-    for (const rule of config?.rules ?? []) {
+    // Every tsconfig that covers the file, nearest first: a folder often has
+    // several (tsconfig.json, tsconfig.build.json) and only one sets the paths.
+    const configs = aliasConfigs.filter(({ dir }) => !dir || from === dir || from.startsWith(`${dir}/`));
+    for (const rule of configs.flatMap((config) => config.rules)) {
       if (!rule.prefix || !specifier.startsWith(rule.prefix)) continue;
       const rest = specifier.slice(rule.prefix.length);
       for (const target of rule.targets) {
@@ -176,10 +179,15 @@ export function createResolver(input: ResolverInput) {
       }
     }
     // Common aliases even without a tsconfig ("@/x" or "~/x" -> src/x).
+    // Tried from the file's own app up to the top (frontend/src/x, then src/x).
     const alias = specifier.match(/^[@~]\/(.*)$/);
     if (alias) {
-      const hit = tryJs(join("src", alias[1]!)) ?? tryJs(join(alias[1]!));
-      return hit ? { kind: "internal", paths: [hit] } : { kind: "none" };
+      for (let dir = dirname(from); ; dir = dirname(dir)) {
+        const hit = tryJs(join(dir, "src", alias[1]!)) ?? (dir ? null : tryJs(join(alias[1]!)));
+        if (hit) return { kind: "internal", paths: [hit] };
+        if (!dir) break;
+      }
+      return { kind: "none" };
     }
     const own = resolveWorkspace(specifier);
     if (own) return { kind: "internal", paths: [own] };

@@ -81,6 +81,8 @@ export async function analyzeArchitecture(input: {
   repoBytes?: number;
   /** Every listable file in the repository, for the file tree beside the map. */
   allPaths?: string[];
+  /** Secret files left out of allPaths. */
+  hiddenFiles?: number;
 }): Promise<ArchitectureOutcome> {
   const limits = limitsFor(input.plan);
   const readmePath = readmePathIn(input.files.map((f) => f.path));
@@ -111,6 +113,7 @@ export async function analyzeArchitecture(input: {
     commitSha: input.commitSha,
     snapshotId: input.snapshotId,
     allPaths: input.allPaths,
+    hiddenFiles: input.hiddenFiles,
   });
   let summary = staticSummary(architecture, input.stack);
   let aiNote: string | null = null;
