@@ -22,6 +22,7 @@ import { ArrowLeft, FolderTree, Maximize, Minimize } from "lucide-react";
 import { gsap, MOTION_OK, useGSAP } from "@/components/motion/gsap";
 import { focusedNode } from "@/lib/architecture/edge-visibility";
 import { placeEveryFile } from "@/lib/architecture/all-files";
+import { folderArchitecture } from "@/lib/architecture/folders";
 import { type Era, eraAt, walkthroughOrder } from "@/lib/architecture/history";
 import { bezierPoint, layoutDiagram } from "@/lib/architecture/layout";
 import { recallMap, rememberMap } from "@/lib/architecture/map-memory";
@@ -59,21 +60,56 @@ type Props = {
   history?: HistoryTarget;
 };
 
+type MapMode = "parts" | "folders";
+const MODE_KEY = "archgit:map-mode";
+
 export function ArchitectureMap(props: Props) {
+  const [mode, setMode] = useState<MapMode>("parts");
+  // The page is drawn on the server first, so the remembered view applies once it's open.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      try {
+        if (window.localStorage.getItem(MODE_KEY) === "folders") setMode("folders");
+      } catch {
+        // Remembering the choice is only a convenience.
+      }
+    });
+    return () => clearTimeout(timer);
+  }, []);
+  const choose = useCallback((next: MapMode) => {
+    setMode(next);
+    try {
+      window.localStorage.setItem(MODE_KEY, next);
+    } catch {
+      // Remembering the choice is only a convenience.
+    }
+  }, []);
   return (
     <ReactFlowProvider>
-      <MapCanvas {...props} />
+      {/* Each view keeps its own selection and camera. */}
+      <MapCanvas key={mode} {...props} mode={mode} onMode={choose} />
     </ReactFlowProvider>
   );
 }
 
-function MapCanvas({ projectId, architecture: given, fileUrlBase, history: historyTarget }: Props) {
-  // Maps saved before every file had a place get theirs here.
-  const architecture = useMemo(() => placeEveryFile(given), [given]);
+function MapCanvas({
+  projectId,
+  architecture: given,
+  fileUrlBase,
+  history: historyTarget,
+  mode,
+  onMode,
+}: Props & { mode: MapMode; onMode: (mode: MapMode) => void }) {
+  // Maps saved before every file had a place get theirs here. The Folders view
+  // redraws the same files as the repository's folders.
+  const architecture = useMemo(() => {
+    const placed = placeEveryFile(given);
+    return mode === "folders" ? folderArchitecture(placed) : placed;
+  }, [given, mode]);
   const { fitView, fitBounds, getZoom, zoomTo } = useReactFlow();
   const scope = useRef<HTMLDivElement>(null);
   // A new analysis is a new map, so it starts fresh.
-  const memoryKey = `${projectId}:${architecture.generatedAt}`;
+  const memoryKey = `${projectId}:${architecture.generatedAt}${mode === "folders" ? ":folders" : ""}`;
   const [restored] = useState(() =>
     recallMap(
       memoryKey,
@@ -458,6 +494,29 @@ function MapCanvas({ projectId, architecture: given, fileUrlBase, history: histo
       ) : null}
       <div className="min-w-0 space-y-3">
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Sections">
+          <div className="bg-muted/60 flex rounded-full border p-0.5" role="radiogroup" aria-label="Draw the map as">
+            {(
+              [
+                ["parts", "Parts", "What the app is made of"],
+                ["folders", "Folders", "The repository's folders, and which uses which"],
+              ] as const
+            ).map(([value, label, hint]) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={mode === value}
+                onClick={() => onMode(value)}
+                title={hint}
+                className={cn(
+                  "rounded-full px-3 py-[3px] text-xs transition-colors",
+                  mode === value ? "bg-background text-foreground font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           {focused ? (
             <button
               type="button"
@@ -622,14 +681,36 @@ function MapCanvas({ projectId, architecture: given, fileUrlBase, history: histo
         {selected ? (
           <div className="lg:sticky lg:top-6 lg:h-[min(74vh,800px)]">{fullscreen ? null : inspector}</div>
         ) : (
-          <Legend />
+          <Legend folders={mode === "folders"} />
         )}
       </div>
     </div>
   );
 }
 
-function Legend() {
+function Legend({ folders }: { folders: boolean }) {
+  if (folders) {
+    return (
+      <div className="bg-card space-y-3 rounded-xl border p-4 text-sm">
+        <p className="font-medium">Reading the folders</p>
+        <ul className="text-muted-foreground space-y-2.5 text-xs leading-relaxed">
+          <li>
+            <span className="text-foreground font-medium">Sections</span> are the repository&rsquo;s top folders, like
+            backend/ and frontend/. Dot folders and files at the top sit together in Project files.
+          </li>
+          <li>
+            <span className="text-foreground font-medium">Boxes</span> are folders, holding exactly their files. In a
+            big repository, small folders deep down are shown inside their parent folder.
+          </li>
+          <li>
+            <span className="text-foreground font-medium">Arrows</span> point from a folder to a folder whose code it
+            imports. &ldquo;×3&rdquo; means three imports. Dashed boxes are outside services.
+          </li>
+          <li>Point at a folder in the file list to light up its box. Click a box to see its files.</li>
+        </ul>
+      </div>
+    );
+  }
   return (
     <div className="bg-card space-y-3 rounded-xl border p-4 text-sm">
       <p className="font-medium">Reading the map</p>
