@@ -85,7 +85,7 @@ const edgeSchema = z.object({
 });
 
 /** Bumped when maps gain detail, so saved guest maps are made again. */
-export const MAP_REVISION = 5;
+export const MAP_REVISION = 6;
 
 export const architectureSchema = z.object({
   version: z.literal(1),
@@ -115,7 +115,17 @@ export const architectureSchema = z.object({
   stats: z
     .object({ filesMapped: z.number().int(), filesParsed: z.number().int(), importsResolved: z.number().int() })
     .default({ filesMapped: 0, filesParsed: 0, importsResolved: 0 }),
+  /** Every file in the repository, for the file tree beside the map. Maps made before it existed don't have it. */
+  repoFiles: z.array(z.string()).optional(),
 });
+
+/** Most files kept for the file tree, so a huge repository's map stays a reasonable size. */
+export const MAX_REPO_FILES = 10_000;
+
+/** The repository's file list, sorted and capped, to store with a map. */
+export function repoFileList(paths: string[]): string[] {
+  return [...new Set(paths)].sort().slice(0, MAX_REPO_FILES);
+}
 
 export type ArchitectureNode = z.infer<typeof nodeSchema>;
 export type ArchitectureEdge = z.infer<typeof edgeSchema>;
