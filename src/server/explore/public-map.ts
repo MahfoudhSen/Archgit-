@@ -13,6 +13,7 @@ import { TarLimitError } from "@/server/architecture/tar";
 import { GitHubClient, GitHubError } from "@/server/github/client";
 import { detectFrameworks, parseManifest, selectManifestPaths, stackSummary, type Dependency } from "@/server/ingestion/detect";
 import { checkoutBytes } from "@/server/ingestion/checkout-size";
+import { listedFiles } from "@/server/ingestion/filters";
 import { planIngestion } from "@/server/ingestion/plan";
 import { limitsFor } from "@/server/plans";
 
@@ -147,7 +148,14 @@ export async function readPublicCode(
     readFile,
   });
 
-  const staticMap = buildArchitecture({ files: plan.files, contents, frameworks, commitSha: sha, snapshotId: null });
+  const staticMap = buildArchitecture({
+    files: plan.files,
+    contents,
+    frameworks,
+    commitSha: sha,
+    snapshotId: null,
+    allPaths: listedFiles(tree.tree),
+  });
   return {
     ok: true as const,
     paths,

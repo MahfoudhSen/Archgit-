@@ -18,6 +18,7 @@ import {
 import { readmePathIn } from "@/server/architecture/ai-map";
 import { filesForMap, planRead } from "@/server/architecture/read-code";
 import { checkoutBytes } from "./checkout-size";
+import { listedFiles } from "./filters";
 import { type PlannedFile, planIngestion } from "./plan";
 
 export type IngestionResult =
@@ -40,6 +41,8 @@ export type IngestionResult =
         languages: string[];
         /** Size of every file at the commit, which decides how the code is downloaded. */
         repoBytes: number;
+        /** Every listable file in the repository, for the file tree beside the map. */
+        allPaths: string[];
       };
     }
   | { ok: false; error: string };
@@ -193,6 +196,7 @@ export async function ingestRepository(input: {
         frameworks,
         languages: languages.slice(0, 6).map((l) => l.language),
         repoBytes,
+        allPaths: listedFiles(tree.tree, project.ignore_patterns),
       },
     };
   } catch (error) {

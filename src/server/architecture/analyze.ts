@@ -79,6 +79,8 @@ export async function analyzeArchitecture(input: {
   stack: string | null;
   /** Size of every file at the commit; decides tarball or file-by-file reading. */
   repoBytes?: number;
+  /** Every listable file in the repository, for the file tree beside the map. */
+  allPaths?: string[];
 }): Promise<ArchitectureOutcome> {
   const limits = limitsFor(input.plan);
   const readmePath = readmePathIn(input.files.map((f) => f.path));
@@ -108,6 +110,7 @@ export async function analyzeArchitecture(input: {
     frameworks: input.frameworks,
     commitSha: input.commitSha,
     snapshotId: input.snapshotId,
+    allPaths: input.allPaths,
   });
   let summary = staticSummary(architecture, input.stack);
   let aiNote: string | null = null;
