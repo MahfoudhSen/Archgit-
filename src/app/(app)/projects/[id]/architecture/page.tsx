@@ -12,6 +12,8 @@ import { AnalyzePanel } from "@/components/project/analyze-panel";
 import { Button } from "@/components/ui/button";
 import { parseArchitecture } from "@/lib/architecture/types";
 import { timeAgo } from "@/lib/format";
+import { withRepoFiles } from "@/server/architecture/repo-files";
+import { currentUserId } from "@/server/auth";
 import { getLatestCompletedSnapshot, getProjectOr404 } from "@/server/projects";
 
 export const metadata: Metadata = { title: "Architecture" };
@@ -36,8 +38,8 @@ export default async function ProjectArchitecturePage({ params }: PageProps<"/pr
     );
   }
 
-  const architecture = parseArchitecture(project.architecture_state);
-  if (!architecture) {
+  const saved = parseArchitecture(project.architecture_state);
+  if (!saved) {
     const completed = await getLatestCompletedSnapshot(project.id);
     return (
       <div className="mx-auto grid max-w-xl gap-4">
@@ -52,6 +54,8 @@ export default async function ProjectArchitecturePage({ params }: PageProps<"/pr
   }
 
   const repoUrl = project.github_repo_url ?? `https://github.com/${project.github_repo_full_name}`;
+  // Maps made before file lists were kept get the full list for the file tree.
+  const architecture = await withRepoFiles(saved, { userId: await currentUserId(), repo: project.github_repo_full_name });
   const fileUrlBase = architecture.commitSha ? `${repoUrl}/blob/${architecture.commitSha}/` : null;
 
   return (

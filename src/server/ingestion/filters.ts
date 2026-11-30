@@ -149,13 +149,24 @@ export function parseIgnoreRules(text: string): { patterns: string[]; invalid: s
 export type FileVerdict = "include" | "secret" | "ignored";
 
 /**
- * Every file in the repository worth listing beside the map: all of the tree
- * except secret files (their names aren't shown) and ignored folders such as
- * node_modules or build output.
+ * Folders of downloaded dependencies, which are other people's code and can
+ * hold tens of thousands of files. Everything else in a repository is listed.
  */
-export function listedFiles(tree: { path: string; type: string }[], customPatterns: string[] = []): string[] {
-  const classify = createFileFilter(customPatterns);
-  return tree.filter((entry) => entry.type === "blob" && classify(entry.path) === "include").map((entry) => entry.path);
+const DEPENDENCY_FOLDERS = ["**/node_modules/**", "**/bower_components/**", "**/venv/**", "**/.venv/**", "**/__pycache__/**", "**/.git/**"];
+
+/**
+ * Every file in the repository for the file tree beside the map, as on
+ * GitHub: all folders, including build output, lock files and editor
+ * settings, except secret files (their names aren't shown) and downloaded
+ * dependency folders.
+ */
+export function listedFiles(tree: { path: string; type: string }[]): string[] {
+  const isSecret = picomatch(SECRET_PATTERNS, matchOptions);
+  const isAllowedExample = picomatch(SECRET_ALLOWLIST, matchOptions);
+  const isDependency = picomatch(DEPENDENCY_FOLDERS, matchOptions);
+  return tree
+    .filter((entry) => entry.type === "blob" && !(isSecret(entry.path) && !isAllowedExample(entry.path)) && !isDependency(entry.path))
+    .map((entry) => entry.path);
 }
 
 export function createFileFilter(customPatterns: string[] = []) {
