@@ -13,6 +13,7 @@ import {
   type NodeType,
   RELATIONSHIPS,
   type Relationship,
+  repoFileList,
 } from "@/lib/architecture/types";
 import type { AIProvider, TokenUsage } from "@/server/ai/provider";
 import { redactSecrets } from "./redact";
@@ -343,6 +344,7 @@ export function toArchitecture(
       edges,
       layers: LAYERS.filter((layer) => usedLayers.has(layer.id)).map(({ id, name }) => ({ id, name })),
       stats: { filesMapped: nodes.reduce((sum, n) => sum + n.fileCount, 0), filesParsed: 0, importsResolved: edges.filter((e) => e.evidence).length },
+      repoFiles: repoFileList(context.paths),
     },
   };
 }

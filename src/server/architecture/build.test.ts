@@ -277,3 +277,17 @@ describe("separate apps in one repository", () => {
     expect(auth.map((n) => n.files[0]!.split("/")[0]).sort()).toEqual(["backend", "frontend"]);
   });
 });
+
+describe("file list for the tree beside the map", () => {
+  it("keeps every listed file, sorted, not just the analyzed ones", () => {
+    const map = buildArchitecture({
+      files: [{ path: "src/app/page.tsx" }],
+      contents: new Map([["src/app/page.tsx", "export default function Page() {}"]]),
+      frameworks: fw("Next.js"),
+      commitSha: "abc",
+      snapshotId: null,
+      allPaths: ["src/app/page.tsx", "README.md", "public/logo.png"],
+    });
+    expect(map.repoFiles).toEqual(["README.md", "public/logo.png", "src/app/page.tsx"]);
+  });
+});

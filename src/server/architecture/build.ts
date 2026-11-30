@@ -6,6 +6,7 @@ import {
   MAP_REVISION,
   type NodeType,
   type Relationship,
+  repoFileList,
 } from "@/lib/architecture/types";
 import type { DetectedFramework } from "@/server/ingestion/detect";
 import { type Classification, classifyFile, humanize } from "./classify";
@@ -33,6 +34,8 @@ export type BuildInput = {
   commitSha: string | null;
   snapshotId: string | null;
   now?: Date;
+  /** Every file in the repository, for the file tree beside the map; defaults to the analyzed files. */
+  allPaths?: string[];
 };
 
 const MAX_PER_TYPE: Partial<Record<NodeType, number>> = { page: 12, api: 12, service: 12, component: 8, utility: 6, model: 6 };
@@ -580,6 +583,10 @@ function mergeConnectedProjects(input: BuildInput, projects: RepoProject[]): Rep
 
 /** Builds the map, keeping separate projects in one repository apart. */
 export function buildArchitecture(input: BuildInput): Architecture {
+  return { ...buildMap(input), repoFiles: repoFileList(input.allPaths ?? input.files.map((f) => f.path)) };
+}
+
+function buildMap(input: BuildInput): Architecture {
   const detected = detectProjects(input.files.map((f) => f.path));
   const projects = detected.length > 1 ? mergeConnectedProjects(input, detected) : detected;
   if (projects.length <= 1) return withDocs(buildOneProject(input, projects[0]?.root ?? ""), input);
