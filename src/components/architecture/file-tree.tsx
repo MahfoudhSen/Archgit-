@@ -91,10 +91,14 @@ type Props = {
   onOpen: (partId: string) => void;
   /** Shown when the map was made before file lists were kept. */
   partial?: boolean;
+  /** What a folder row points at; by default, the part all its files belong to. */
+  folderPart?: (path: string) => string | undefined;
+  /** Files to mark as connected to the active one, and how. */
+  marks?: ReadonlyMap<string, "uses" | "used-by">;
   className?: string;
 };
 
-export const FileTree = memo(function FileTree({ paths, partOf, activePart, onPoint, onOpen, partial, className }: Props) {
+export const FileTree = memo(function FileTree({ paths, partOf, activePart, onPoint, onOpen, partial, folderPart: folderPartOf, marks, className }: Props) {
   const [filter, setFilter] = useState("");
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const list = useRef<HTMLUListElement>(null);
@@ -194,7 +198,7 @@ export const FileTree = memo(function FileTree({ paths, partOf, activePart, onPo
             const open = query ? true : !closed.has(row.dir.path);
             const Chevron = open ? ChevronDown : ChevronRight;
             const Icon = open ? FolderOpen : Folder;
-            const folderPart = wholeFolders.get(row.dir.path);
+            const folderPart = folderPartOf ? folderPartOf(row.dir.path) : wholeFolders.get(row.dir.path);
             return (
               <li key={`d:${row.dir.path}`}>
                 <button
@@ -219,6 +223,7 @@ export const FileTree = memo(function FileTree({ paths, partOf, activePart, onPo
           }
           const part = partOf.get(row.path);
           const lit = part !== undefined && part === activePart;
+          const mark = marks?.get(row.path);
           const name = row.path.slice(row.path.lastIndexOf("/") + 1);
           return (
             <li key={`f:${row.path}`}>
@@ -234,7 +239,9 @@ export const FileTree = memo(function FileTree({ paths, partOf, activePart, onPo
                   "flex w-full items-center gap-1.5 pr-3 text-left",
                   part ? "hover:bg-accent/60" : "text-muted-foreground/50",
                   lit && "bg-primary/15 text-foreground",
-                  activePart !== null && part && !lit && "text-muted-foreground",
+                  !lit && mark === "uses" && "bg-[color-mix(in_oklch,var(--layer-frontend)_16%,transparent)] text-foreground",
+                  !lit && mark === "used-by" && "bg-[color-mix(in_oklch,var(--layer-data)_16%,transparent)] text-foreground",
+                  activePart !== null && part && !lit && !mark && "text-muted-foreground",
                 )}
                 style={{ paddingLeft: `${24 + row.depth * 14}px` }}
               >
