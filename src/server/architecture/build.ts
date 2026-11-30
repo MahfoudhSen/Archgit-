@@ -4,6 +4,7 @@ import {
   type ArchitectureNode,
   LAYERS,
   MAP_REVISION,
+  MAX_FILE_LINKS,
   type NodeType,
   type Relationship,
   repoFileList,
@@ -583,7 +584,38 @@ function mergeConnectedProjects(input: BuildInput, projects: RepoProject[]): Rep
 
 /** Builds the map, keeping separate projects in one repository apart. */
 export function buildArchitecture(input: BuildInput): Architecture {
-  return { ...buildMap(input), repoFiles: repoFileList(input.allPaths ?? input.files.map((f) => f.path)) };
+  const repoFiles = repoFileList(input.allPaths ?? input.files.map((f) => f.path));
+  return { ...buildMap(input), repoFiles, fileLinks: fileLinks(input, repoFiles) };
+}
+
+/** Every import from one repository file to another, as positions in the file list. */
+export function fileLinks(input: BuildInput, repoFiles: string[]): [number, number][] {
+  const tsconfigs = new Map<string, string>();
+  const goMods = new Map<string, string>();
+  for (const [path, text] of input.contents) {
+    if (/(^|\/)(tsconfig|jsconfig)(\.[\w-]+)?\.json$/.test(path)) tsconfigs.set(path, text);
+    else if (/(^|\/)go\.mod$/.test(path)) goMods.set(path, text);
+  }
+  const resolve = createResolver({ paths: input.files.map((f) => f.path), tsconfigs, goMods });
+  const position = new Map(repoFiles.map((path, i) => [path, i]));
+  const seen = new Set<string>();
+  const links: [number, number][] = [];
+  for (const [path, text] of input.contents) {
+    const from = position.get(path);
+    if (from === undefined || !isParseable(path)) continue;
+    for (const specifier of extractImports(path, text).specifiers) {
+      const resolution = resolve(path, specifier);
+      if (resolution.kind !== "internal") continue;
+      for (const target of resolution.paths) {
+        const to = position.get(target);
+        if (to === undefined || to === from || seen.has(`${from}>${to}`)) continue;
+        seen.add(`${from}>${to}`);
+        links.push([from, to]);
+        if (links.length >= MAX_FILE_LINKS) return links;
+      }
+    }
+  }
+  return links.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
 }
 
 function buildMap(input: BuildInput): Architecture {

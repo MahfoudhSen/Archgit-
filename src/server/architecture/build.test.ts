@@ -291,3 +291,17 @@ describe("file list for the tree beside the map", () => {
     expect(map.repoFiles).toEqual(["README.md", "public/logo.png", "src/app/page.tsx"]);
   });
 });
+
+describe("fileLinks", () => {
+  it("records which repository file imports which, including tests", () => {
+    const a = build({
+      "src/lib/math.ts": "export const add = (a: number, b: number) => a + b;",
+      "src/app/page.tsx": 'import { add } from "../lib/math";\nexport default function Page() { return add(1, 2); }',
+      "src/lib/math.test.ts": 'import { add } from "./math";\nimport { it } from "vitest";',
+    });
+    const links = (a.fileLinks ?? []).map(([from, to]) => `${a.repoFiles![from]} -> ${a.repoFiles![to]}`);
+    expect(links).toContain("src/app/page.tsx -> src/lib/math.ts");
+    expect(links).toContain("src/lib/math.test.ts -> src/lib/math.ts");
+    expect(links).not.toContainEqual(expect.stringContaining("vitest"));
+  });
+});
