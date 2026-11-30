@@ -6,6 +6,7 @@ import { ArchitecturePreview } from "@/components/marketing/architecture-preview
 import { BeforeAfter } from "@/components/marketing/before-after";
 import { HeroVideo } from "@/components/marketing/hero-video";
 import { SiteFooter } from "@/components/marketing/site-footer";
+import { TryIt } from "@/components/marketing/try-it";
 import { Reveal } from "@/components/motion/reveal";
 import { Button } from "@/components/ui/button";
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "@/lib/site";
@@ -93,6 +94,10 @@ export default function LandingPage() {
           </p>
         </div>
         <BeforeAfter />
+      </section>
+
+      <section aria-labelledby="try-it" className="mx-auto w-full max-w-6xl px-4 pb-24 sm:px-8">
+        <TryIt />
       </section>
 
       <section id="how-it-works" className="mx-auto w-full max-w-6xl px-4 pb-24 sm:px-8">
