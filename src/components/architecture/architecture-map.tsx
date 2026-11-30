@@ -22,7 +22,6 @@ import { ArrowLeft, FolderTree, Maximize, Minimize } from "lucide-react";
 import { gsap, MOTION_OK, useGSAP } from "@/components/motion/gsap";
 import { focusedNode } from "@/lib/architecture/edge-visibility";
 import { placeEveryFile } from "@/lib/architecture/all-files";
-import { folderArchitecture } from "@/lib/architecture/folders";
 import { type Era, eraAt, walkthroughOrder } from "@/lib/architecture/history";
 import { bezierPoint, layoutDiagram } from "@/lib/architecture/layout";
 import { recallMap, rememberMap } from "@/lib/architecture/map-memory";
@@ -40,6 +39,7 @@ import {
   TONE_COLORS,
 } from "./arch-node";
 import { FileTree } from "./file-tree";
+import { FolderMap, MapModeSwitch, type MapMode } from "./folder-map";
 import { HistoryBar, HistoryButtons, type HistoryTarget, useMapHistory } from "./history-bar";
 import { Inspector } from "./inspector";
 import { midpoint, RouteEdge, type RouteFlowEdge } from "./route-edge";
@@ -60,7 +60,6 @@ type Props = {
   history?: HistoryTarget;
 };
 
-type MapMode = "parts" | "folders";
 const MODE_KEY = "archgit:map-mode";
 
 export function ArchitectureMap(props: Props) {
@@ -86,8 +85,7 @@ export function ArchitectureMap(props: Props) {
   }, []);
   return (
     <ReactFlowProvider>
-      {/* Each view keeps its own selection and camera. */}
-      <MapCanvas key={mode} {...props} mode={mode} onMode={choose} />
+      {mode === "folders" ? <FolderMap {...props} onMode={choose} /> : <MapCanvas {...props} mode={mode} onMode={choose} />}
     </ReactFlowProvider>
   );
 }
@@ -100,16 +98,12 @@ function MapCanvas({
   mode,
   onMode,
 }: Props & { mode: MapMode; onMode: (mode: MapMode) => void }) {
-  // Maps saved before every file had a place get theirs here. The Folders view
-  // redraws the same files as the repository's folders.
-  const architecture = useMemo(() => {
-    const placed = placeEveryFile(given);
-    return mode === "folders" ? folderArchitecture(placed) : placed;
-  }, [given, mode]);
+  // Maps saved before every file had a place get theirs here.
+  const architecture = useMemo(() => placeEveryFile(given), [given]);
   const { fitView, fitBounds, getZoom, zoomTo } = useReactFlow();
   const scope = useRef<HTMLDivElement>(null);
   // A new analysis is a new map, so it starts fresh.
-  const memoryKey = `${projectId}:${architecture.generatedAt}${mode === "folders" ? ":folders" : ""}`;
+  const memoryKey = `${projectId}:${architecture.generatedAt}`;
   const [restored] = useState(() =>
     recallMap(
       memoryKey,
@@ -494,29 +488,7 @@ function MapCanvas({
       ) : null}
       <div className="min-w-0 space-y-3">
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Sections">
-          <div className="bg-muted/60 flex rounded-full border p-0.5" role="radiogroup" aria-label="Draw the map as">
-            {(
-              [
-                ["parts", "Parts", "What the app is made of"],
-                ["folders", "Folders", "The repository's folders, and which uses which"],
-              ] as const
-            ).map(([value, label, hint]) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={mode === value}
-                onClick={() => onMode(value)}
-                title={hint}
-                className={cn(
-                  "rounded-full px-3 py-[3px] text-xs transition-colors",
-                  mode === value ? "bg-background text-foreground font-medium shadow-sm" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <MapModeSwitch mode={mode} onMode={onMode} />
           {focused ? (
             <button
               type="button"
@@ -681,36 +653,14 @@ function MapCanvas({
         {selected ? (
           <div className="lg:sticky lg:top-6 lg:h-[min(74vh,800px)]">{fullscreen ? null : inspector}</div>
         ) : (
-          <Legend folders={mode === "folders"} />
+          <Legend />
         )}
       </div>
     </div>
   );
 }
 
-function Legend({ folders }: { folders: boolean }) {
-  if (folders) {
-    return (
-      <div className="bg-card space-y-3 rounded-xl border p-4 text-sm">
-        <p className="font-medium">Reading the folders</p>
-        <ul className="text-muted-foreground space-y-2.5 text-xs leading-relaxed">
-          <li>
-            <span className="text-foreground font-medium">Sections</span> are the repository&rsquo;s top folders, like
-            backend/ and frontend/. Dot folders and files at the top sit together in Project files.
-          </li>
-          <li>
-            <span className="text-foreground font-medium">Boxes</span> are folders, holding exactly their files. In a
-            big repository, small folders deep down are shown inside their parent folder.
-          </li>
-          <li>
-            <span className="text-foreground font-medium">Arrows</span> point from a folder to a folder whose code it
-            imports. &ldquo;×3&rdquo; means three imports. Dashed boxes are outside services.
-          </li>
-          <li>Point at a folder in the file list to light up its box. Click a box to see its files.</li>
-        </ul>
-      </div>
-    );
-  }
+function Legend() {
   return (
     <div className="bg-card space-y-3 rounded-xl border p-4 text-sm">
       <p className="font-medium">Reading the map</p>

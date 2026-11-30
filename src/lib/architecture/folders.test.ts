@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { folderArchitecture, folderUnits } from "./folders";
+import { fileCurve, layoutFolders, ROWS_SHOWN, rowPoint } from "./folder-layout";
+import { buildFolderGraph } from "./folders";
 import type { Architecture, ArchitectureNode } from "./types";
 
-const part = (id: string, files: string[], extra: Partial<ArchitectureNode> = {}): ArchitectureNode => ({
+const part = (id: string, files: string[]): ArchitectureNode => ({
   id,
   name: id,
   type: "service",
@@ -12,10 +13,10 @@ const part = (id: string, files: string[], extra: Partial<ArchitectureNode> = {}
   files,
   fileCount: files.length,
   concepts: [],
-  ...extra,
 });
 
 const repoFiles = [
+  ".github/workflows/ci.yml",
   "README.md",
   "backend/app/api/deps.py",
   "backend/app/api/routes/items.py",
@@ -29,81 +30,92 @@ const repoFiles = [
 const at = (path: string) => repoFiles.indexOf(path);
 
 const arch = {
-  version: 1,
-  generatedAt: "",
-  commitSha: null,
-  snapshotId: null,
-  source: "static",
-  layers: [],
-  stats: { filesMapped: 0, filesParsed: 0, importsResolved: 0 },
-  nodes: [
-    part("routes", ["backend/app/api/routes/items.py", "backend/app/api/routes/users.py"], { type: "api", layer: "api" }),
-    part("crud", ["backend/app/crud.py", "backend/app/models.py"]),
-    part("db", [], { layer: "external", type: "database", name: "PostgreSQL" }),
-  ],
-  edges: [{ id: "e", source: "crud", target: "db", relationship: "queries", weight: 2 }],
+  nodes: [part("routes", ["backend/app/api/routes/items.py", "backend/app/api/routes/users.py"]), part("crud", ["backend/app/crud.py"])],
+  edges: [{ id: "e", source: "routes", target: "crud", relationship: "calls", weight: 1 }],
   repoFiles,
   fileLinks: [
     [at("backend/app/api/routes/items.py"), at("backend/app/crud.py")],
     [at("backend/app/api/routes/users.py"), at("backend/app/crud.py")],
+    [at("backend/app/crud.py"), at("backend/app/models.py")],
     [at("backend/tests/test_items.py"), at("backend/app/api/routes/items.py")],
     [at("frontend/src/routes/index.tsx"), at("frontend/src/client/sdk.ts")],
   ],
 } as unknown as Architecture;
 
-describe("folderArchitecture", () => {
-  const folders = folderArchitecture(arch);
-  const box = (dir: string) => folders.nodes.find((n) => n.id === `dir:${dir}`);
+describe("buildFolderGraph", () => {
+  const graph = buildFolderGraph(arch);
+  const folder = (dir: string) => graph.folders.find((f) => f.dir === dir);
 
-  it("makes one box per folder holding exactly that folder's files", () => {
-    expect(box("backend/app/api/routes")?.files).toEqual(["backend/app/api/routes/items.py", "backend/app/api/routes/users.py"]);
-    expect(box("backend/app")?.files).toEqual(["backend/app/crud.py", "backend/app/models.py"]);
-    expect(box("")?.files).toEqual(["README.md"]);
-    const all = folders.nodes.flatMap((n) => n.files).sort();
-    expect(all).toEqual([...repoFiles].sort());
+  it("makes one box for every folder, listing exactly its own files", () => {
+    expect(folder("backend/app/api/routes")?.files).toEqual(["backend/app/api/routes/items.py", "backend/app/api/routes/users.py"]);
+    expect(folder("backend/app")?.files).toEqual(["backend/app/crud.py", "backend/app/models.py"]);
+    expect(folder("")?.files).toEqual(["README.md"]);
+    expect(graph.folders.flatMap((f) => f.files).sort()).toEqual([...repoFiles].sort());
   });
 
-  it("draws an arrow wherever one folder's code uses another's, counting the links", () => {
-    const edge = (from: string, to: string) => folders.edges.find((e) => e.source === `dir:${from}` && e.target === `dir:${to}`);
-    expect(edge("backend/app/api/routes", "backend/app")?.weight).toBe(2);
-    expect(edge("backend/tests", "backend/app/api/routes")).toBeDefined();
-    expect(edge("frontend/src/routes", "frontend/src/client")).toBeDefined();
+  it("keeps which file imports which, both ways", () => {
+    expect(graph.imports.get("backend/app/crud.py")).toEqual(["backend/app/models.py"]);
+    expect(graph.usedBy.get("backend/app/crud.py")?.sort()).toEqual(["backend/app/api/routes/items.py", "backend/app/api/routes/users.py"]);
+    expect(graph.exact).toBe(true);
   });
 
-  it("keeps outside services, joined to the folder that uses them", () => {
-    expect(folders.nodes.some((n) => n.id === "db")).toBe(true);
-    expect(folders.edges.some((e) => e.source === "dir:backend/app" && e.target === "db")).toBe(true);
+  it("draws one arrow per pair of folders, counting the imports behind it", () => {
+    const edge = graph.edges.find((e) => e.source === "dir:backend/app/api/routes" && e.target === "dir:backend/app");
+    expect(edge?.count).toBe(2);
+    // Files in the same folder don't make an arrow.
+    expect(graph.edges.some((e) => e.source === e.target)).toBe(false);
   });
 
-  it("says what each folder is part of", () => {
-    expect(box("backend/app/api/routes")?.layer).toBe("api");
-    expect(box("backend/app")?.description).toContain("crud");
+  it("groups folders into sections by their top folder", () => {
+    const section = (dir: string) => graph.sections.find((s) => s.folderIds.includes(folder(dir)!.id))?.title;
+    expect(section("backend/app")).toBe("Backend");
+    expect(section("backend/tests")).toBe("Backend");
+    expect(section("frontend/src/client")).toBe("Frontend");
+    expect(section(".github/workflows")).toBe("Project files");
+    expect(section("")).toBe("Project files");
+    expect(graph.sections.at(-1)?.title).toBe("Project files");
   });
 
-  it("falls back to the parts' connections when a map has no file links", () => {
-    const old = folderArchitecture({ ...arch, fileLinks: undefined, edges: [{ id: "x", source: "routes", target: "crud", relationship: "calls", weight: 1 }] } as Architecture);
+  it("falls back to the parts' connections for maps without file imports", () => {
+    const old = buildFolderGraph({ ...arch, fileLinks: undefined } as Architecture);
+    expect(old.exact).toBe(false);
     expect(old.edges.some((e) => e.source === "dir:backend/app/api/routes" && e.target === "dir:backend/app")).toBe(true);
   });
 });
 
-describe("folderUnits", () => {
-  it("folds the deepest, smallest folders into their parents to stay within the budget", () => {
-    const units = folderUnits(["a/b/c/x.ts", "a/b/y.ts", "a/z.ts", "q/w.ts"], 3);
-    expect([...units.keys()].sort()).toEqual(["a", "a/b", "q"]);
-    expect(units.get("a/b")).toEqual(["a/b/y.ts", "a/b/c/x.ts"]);
-  });
-});
+describe("layoutFolders", () => {
+  const graph = buildFolderGraph(arch);
+  const layout = layoutFolders(graph);
 
-describe("folder sections", () => {
-  it("groups folders by their top folder, with dot folders and top files together", () => {
-    const files = ["backend/a.py", "backend/app/b.py", "frontend/src/c.ts", "frontend/d.ts", "img/logo.png", ".github/workflows/ci.yml", "README.md"];
-    const map = folderArchitecture({ nodes: [], edges: [], repoFiles: files } as unknown as Architecture);
-    const group = (dir: string) => map.nodes.find((n) => n.id === `dir:${dir}`)?.group;
-    expect(group("backend")).toBe("Backend");
-    expect(group("backend/app")).toBe("Backend");
-    expect(group("frontend/src")).toBe("Frontend");
-    expect(group(".github/workflows")).toBe("Project files");
-    expect(group("img")).toBe("Project files");
-    expect(group("")).toBe("Project files");
+  it("places every folder inside its section without overlaps", () => {
+    const boxes = [...layout.folders.entries()];
+    expect(boxes).toHaveLength(graph.folders.length);
+    for (const [id, box] of boxes) {
+      const section = layout.sections.get(graph.folders.find((f) => f.id === id)!.sectionId)!;
+      expect(box.x).toBeGreaterThanOrEqual(section.x);
+      expect(box.y + box.height).toBeLessThanOrEqual(section.y + section.height);
+      for (const [other, b] of boxes) {
+        if (other === id) continue;
+        const overlap = box.x < b.x + b.width && b.x < box.x + box.width && box.y < b.y + b.height && b.y < box.y + box.height;
+        expect(overlap, `${id} / ${other}`).toBe(false);
+      }
+    }
+  });
+
+  it("draws a file's arrow from its own row", () => {
+    const point = rowPoint(layout, "dir:backend/app", "backend/app/models.py", "left")!;
+    const box = layout.folders.get("dir:backend/app")!;
+    expect(point.y).toBeGreaterThan(box.y);
+    expect(point.y).toBeLessThan(box.y + box.height);
+    expect(fileCurve(layout, "dir:backend/app/api/routes", "backend/app/api/routes/items.py", "dir:backend/app", "backend/app/crud.py")).toHaveLength(4);
+  });
+
+  it("folds very long folders until opened", () => {
+    const many = Array.from({ length: 60 }, (_, i) => `data/langs/l${String(i).padStart(2, "0")}.json`);
+    const big = buildFolderGraph({ nodes: [], edges: [], repoFiles: many } as unknown as Architecture);
+    const closed = layoutFolders(big);
+    expect(closed.rows.get("dir:data/langs")).toEqual({ shown: many.slice(0, ROWS_SHOWN), hidden: 60 - ROWS_SHOWN });
+    const open = layoutFolders(big, new Set(["dir:data/langs"]));
+    expect(open.rows.get("dir:data/langs")?.shown).toHaveLength(60);
   });
 });

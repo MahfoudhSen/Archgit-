@@ -592,18 +592,22 @@ export function buildArchitecture(input: BuildInput): Architecture {
 export function fileLinks(input: BuildInput, repoFiles: string[]): [number, number][] {
   const tsconfigs = new Map<string, string>();
   const goMods = new Map<string, string>();
+  const packageJsons = new Map<string, string>();
   for (const [path, text] of input.contents) {
     if (/(^|\/)(tsconfig|jsconfig)(\.[\w-]+)?\.json$/.test(path)) tsconfigs.set(path, text);
     else if (/(^|\/)go\.mod$/.test(path)) goMods.set(path, text);
+    else if (/(^|\/)package\.json$/.test(path) && !path.includes("node_modules/")) packageJsons.set(path, text);
   }
-  const resolve = createResolver({ paths: input.files.map((f) => f.path), tsconfigs, goMods });
+  // Resolve against every file in the repository, not only the ones the map is built from.
+  const paths = [...new Set([...repoFiles, ...input.files.map((f) => f.path)])];
+  const resolve = createResolver({ paths, tsconfigs, goMods, packageJsons });
   const position = new Map(repoFiles.map((path, i) => [path, i]));
   const seen = new Set<string>();
   const links: [number, number][] = [];
   for (const [path, text] of input.contents) {
     const from = position.get(path);
     if (from === undefined || !isParseable(path)) continue;
-    for (const specifier of extractImports(path, text).specifiers) {
+    for (const specifier of [...extractImports(path, text).specifiers, ...pythonSubmodules(path, text)]) {
       const resolution = resolve(path, specifier);
       if (resolution.kind !== "internal") continue;
       for (const target of resolution.paths) {
@@ -616,6 +620,24 @@ export function fileLinks(input: BuildInput, repoFiles: string[]): [number, numb
     }
   }
   return links.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+}
+
+/**
+ * "from app.api.routes import items, users" imports the files items.py and
+ * users.py, not only the package; these are the extra module names to try.
+ * Names that aren't modules (a class or function) simply don't resolve to a
+ * deeper file and fall back to the package itself.
+ */
+function pythonSubmodules(path: string, text: string): string[] {
+  if (!path.endsWith(".py")) return [];
+  const out: string[] = [];
+  for (const match of text.matchAll(/^[ \t]*from[ \t]+(\.*[\w.]*[\w])[ \t]+import[ \t]+(\([^)]*\)|[\w, \t]+)/gm)) {
+    for (const name of match[2]!.replace(/[()]/g, "").split(",")) {
+      const trimmed = name.trim().split(/\s+as\s+/)[0];
+      if (trimmed && /^\w+$/.test(trimmed)) out.push(`${match[1]}.${trimmed}`);
+    }
+  }
+  return out;
 }
 
 function buildMap(input: BuildInput): Architecture {
