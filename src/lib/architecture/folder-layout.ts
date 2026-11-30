@@ -47,7 +47,7 @@ export type FolderLayout = {
  * folders sit in path order (siblings together, like the file list), filling
  * as many columns as it takes to keep every lane about the same height.
  */
-export function layoutFolders(graph: FolderGraph, expanded: ReadonlySet<string> = new Set(), aspect = 1.6): FolderLayout {
+export function layoutFolders(graph: FolderGraph, expanded: ReadonlySet<string> = new Set(), aspect = 1.6, stacked = false): FolderLayout {
   const rows = new Map(graph.folders.map((f) => [f.id, rowsOf(f, expanded)]));
   const byId = new Map(graph.folders.map((f) => [f.id, f]));
   const heightOf = (id: string) => (rows.has(id) ? folderHeight(rows.get(id)!) : SERVICE_HEIGHT);
@@ -63,12 +63,16 @@ export function layoutFolders(graph: FolderGraph, expanded: ReadonlySet<string> 
   const folders = new Map<string, Box>();
   const sections = new Map<string, Box>();
   let x = 0;
+  // Stacked lanes go down the page instead of across it.
+  let top = 0;
+  let widest = 0;
   let tallest = EMPTY_LANE;
   const placed: { id: string; width: number; height: number }[] = [];
   for (const section of graph.sections) {
     const items = itemsOf(section);
     const laneTotal = items.reduce((s, id) => s + heightOf(id) + GRID_GAP, 0);
-    const columns = Math.max(1, Math.ceil(laneTotal / target - 0.15));
+    // Stacked (on a phone): at most two columns, so a lane fits the screen's width.
+    const columns = stacked ? (items.length > 6 ? 2 : 1) : Math.max(1, Math.ceil(laneTotal / target - 0.15));
     const perColumn = laneTotal / columns;
     let column = 0;
     let y = 0;
@@ -81,7 +85,7 @@ export function layoutFolders(graph: FolderGraph, expanded: ReadonlySet<string> 
       }
       folders.set(id, {
         x: x + SECTION_PAD + column * (FOLDER_WIDTH + GRID_GAP),
-        y: SECTION_HEADER + y,
+        y: top + SECTION_HEADER + y,
         width: FOLDER_WIDTH,
         height: heightOf(id),
       });
@@ -91,8 +95,20 @@ export function layoutFolders(graph: FolderGraph, expanded: ReadonlySet<string> 
     const width = SECTION_PAD * 2 + (column + 1) * (FOLDER_WIDTH + GRID_GAP) - GRID_GAP;
     placed.push({ id: section.id, width, height: laneHeight });
     tallest = Math.max(tallest, laneHeight);
+    if (stacked) {
+      const height = SECTION_HEADER + Math.max(laneHeight, EMPTY_LANE / 2) + SECTION_PAD;
+      sections.set(section.id, { x: 0, y: top, width, height });
+      top += height + LANE_GAP / 2;
+      widest = Math.max(widest, width);
+      continue;
+    }
     sections.set(section.id, { x, y: 0, width, height: 0 });
     x += width + LANE_GAP;
+  }
+  if (stacked) {
+    // Every lane as wide as the widest.
+    for (const lane of placed) sections.set(lane.id, { ...sections.get(lane.id)!, width: widest });
+    return { folders, sections, rows, width: widest, height: top - LANE_GAP / 2 };
   }
   // Every lane as tall as the tallest, so they read as one diagram.
   const height = SECTION_HEADER + tallest + SECTION_PAD;

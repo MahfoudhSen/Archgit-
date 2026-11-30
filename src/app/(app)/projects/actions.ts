@@ -270,6 +270,7 @@ export async function analyzeProject(projectId: string): Promise<AnalysisResult>
     stack: ingestion.stack,
     repoBytes: details.repoBytes,
     allPaths: details.allPaths,
+    hiddenFiles: details.hiddenFiles,
   });
   revalidatePath(`/projects/${project.id}`, "layout");
   logEvent(

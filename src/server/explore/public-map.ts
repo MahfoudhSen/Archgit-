@@ -13,7 +13,7 @@ import { TarLimitError } from "@/server/architecture/tar";
 import { GitHubClient, GitHubError } from "@/server/github/client";
 import { detectFrameworks, parseManifest, selectManifestPaths, stackSummary, type Dependency } from "@/server/ingestion/detect";
 import { checkoutBytes } from "@/server/ingestion/checkout-size";
-import { listedFiles } from "@/server/ingestion/filters";
+import { hiddenSecretCount, listedFiles } from "@/server/ingestion/filters";
 import { planIngestion } from "@/server/ingestion/plan";
 import { limitsFor } from "@/server/plans";
 
@@ -155,6 +155,7 @@ export async function readPublicCode(
     commitSha: sha,
     snapshotId: null,
     allPaths: listedFiles(tree.tree),
+    hiddenFiles: hiddenSecretCount(tree.tree),
   });
   return {
     ok: true as const,

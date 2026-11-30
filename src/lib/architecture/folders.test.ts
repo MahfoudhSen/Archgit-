@@ -133,3 +133,26 @@ describe("layoutFolders", () => {
     expect(open.rows.get("dir:data/langs")?.shown).toHaveLength(60);
   });
 });
+
+describe("big repositories", () => {
+  it("builds and lays out 5,000 files in well under two seconds", () => {
+    const files: string[] = [];
+    for (let d = 0; d < 400; d++) for (let f = 0; f < 12; f++) files.push(`${d % 2 ? "frontend" : "backend"}/src/area${d % 40}/mod${d}/file${f}.ts`);
+    for (let f = 0; f < 200; f++) files.push(`docs/page${f}.md`);
+    const fileLinks = files.slice(0, 4000).map((_, i) => [i, (i * 7 + 3) % 4000] as [number, number]);
+    const started = performance.now();
+    const graph = buildFolderGraph({ nodes: [], edges: [], repoFiles: files, fileLinks } as unknown as Architecture);
+    const layout = layoutFolders(graph);
+    const elapsed = performance.now() - started;
+    expect(graph.folders.flatMap((f) => f.files)).toHaveLength(5000);
+    expect(layout.folders.size).toBe(graph.folders.length);
+    expect(elapsed).toBeLessThan(500);
+  });
+
+  it("stacks the lanes top to bottom on a phone, at most two folders wide", () => {
+    const layout = layoutFolders(buildFolderGraph(arch), new Set(), 1.6, true);
+    const lanes = [...layout.sections.values()];
+    for (let i = 1; i < lanes.length; i++) expect(lanes[i]!.y).toBeGreaterThan(lanes[i - 1]!.y);
+    expect(layout.width).toBeLessThanOrEqual(2 * 264 + 26 + 44);
+  });
+});

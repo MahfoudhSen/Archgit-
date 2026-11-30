@@ -2,7 +2,7 @@
 
 import "@xyflow/react/dist/style.css";
 
-import { memo, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Background,
   BackgroundVariant,
@@ -18,7 +18,7 @@ import {
   ReactFlow,
   useReactFlow,
 } from "@xyflow/react";
-import { ArrowDownRight, ArrowUpLeft, ChevronDown, Cloud, Database, ExternalLink, File, FolderOpen, FolderTree, Maximize, Minimize, X } from "lucide-react";
+import { ArrowDownRight, ArrowUpLeft, ChevronDown, Cloud, Database, ExternalLink, File, FolderOpen, FolderTree, Maximize, Minimize, Route, X } from "lucide-react";
 
 import { placeEveryFile } from "@/lib/architecture/all-files";
 import {
@@ -30,11 +30,14 @@ import {
   type FolderRows,
   fileCurve,
   layoutFolders,
+  ROWS_SHOWN,
   SERVICE_HEIGHT,
 } from "@/lib/architecture/folder-layout";
 import { buildFolderGraph, DIR_PREFIX, type FolderBox, folderIdOf, type LaneId, SERVICE_PREFIX, type ServiceBox } from "@/lib/architecture/folders";
 import { bezierPoint } from "@/lib/architecture/layout";
-import type { Architecture } from "@/lib/architecture/types";
+import { folderSummary } from "@/lib/architecture/summary";
+import { requestTour, type TourStep } from "@/lib/architecture/tour";
+import type { Architecture, ArchitectureNode } from "@/lib/architecture/types";
 import { cn } from "@/lib/utils";
 import { FileTree } from "./file-tree";
 import { RouteEdge, type RouteFlowEdge } from "./route-edge";
@@ -52,6 +55,7 @@ export type MapMode = "parts" | "folders";
 const USES = "var(--layer-frontend)";
 const USED_BY = "var(--layer-data)";
 const SLATE = "var(--muted-foreground)";
+const NARROW = "(max-width: 640px)";
 const LANE_COLORS: Record<LaneId, string> = {
   frontend: "var(--layer-frontend)",
   api: "var(--layer-api)",
@@ -248,7 +252,11 @@ type Props = {
 };
 
 export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
-  const graph = useMemo(() => buildFolderGraph(placeEveryFile(given)), [given]);
+  const placed = useMemo(() => placeEveryFile(given), [given]);
+  const graph = useMemo(() => buildFolderGraph(placed), [placed]);
+  const tour = useMemo(() => requestTour(placed, graph), [placed, graph]);
+  const [step, setStep] = useState<number | null>(null);
+  const touring = step !== null && tour.length > 0;
   const folderById = useMemo(() => new Map(graph.folders.map((f) => [f.id, f])), [graph]);
   const { fitView, fitBounds, setCenter, getZoom } = useReactFlow();
   const scope = useRef<HTMLDivElement>(null);
@@ -262,13 +270,33 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
   const [fullscreen, setFullscreen] = useState(false);
   const [centerOn, setCenterOn] = useState<string | null>(null);
 
-  const layout: FolderLayout = useMemo(() => layoutFolders(graph, expanded, fullscreen ? 1.9 : 1.5), [graph, expanded, fullscreen]);
+  // On a phone the lanes stack top to bottom.
+  const narrow = useSyncExternalStore(
+    (onChange) => {
+      const query = window.matchMedia(NARROW);
+      query.addEventListener("change", onChange);
+      return () => query.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia(NARROW).matches,
+    () => false,
+  );
+  const layout: FolderLayout = useMemo(
+    () => layoutFolders(graph, expanded, fullscreen ? 1.9 : 1.5, narrow),
+    [graph, expanded, fullscreen, narrow],
+  );
 
   const colors = useMemo(() => new Map(graph.sections.map((section) => [section.id, LANE_COLORS[section.lane]])), [graph.sections]);
 
   // What's lit: a file (pointed at, or else clicked), or else a folder.
-  const activeFile = hoverFile ?? (hoverFolder ? null : selectedFile);
-  const activeFolder = activeFile ? null : (hoverFolder ?? selectedFolder);
+  // While following a request, the tour decides what's lit.
+  const activeFile = touring ? null : (hoverFile ?? (hoverFolder ? null : selectedFile));
+  const activeFolder = touring || activeFile ? null : (hoverFolder ?? selectedFolder);
+  const tourMarks = useMemo(() => {
+    const map = new Map<string, Mark>();
+    if (!touring) return map;
+    tour.slice(0, step! + 1).forEach((s, i) => map.set(s.key, i === step ? "active" : "uses"));
+    return map;
+  }, [touring, tour, step]);
   const marks = useMemo(() => {
     const map = new Map<string, Mark>();
     if (!activeFile) return map;
@@ -279,6 +307,7 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
   }, [activeFile, graph]);
   const litFolders = useMemo(() => {
     const set = new Set<string>();
+    for (const key of tourMarks.keys()) set.add(key.startsWith(SERVICE_PREFIX) ? key : folderIdOf(key));
     if (activeFile) for (const file of marks.keys()) set.add(folderIdOf(file));
     if (activeFolder) {
       set.add(activeFolder);
@@ -288,7 +317,7 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
       }
     }
     return set;
-  }, [activeFile, activeFolder, marks, graph.edges]);
+  }, [activeFile, activeFolder, marks, graph.edges, tourMarks]);
   const anyLit = litFolders.size > 0;
 
   const nodes = useMemo(() => {
@@ -321,11 +350,11 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
       const lit = litFolders.has(folder.id);
       let folderMarks: Map<string, Mark> | undefined;
       let hiddenMarks = 0;
-      if (activeFile && lit) {
+      if ((activeFile || touring) && lit) {
         folderMarks = new Map();
         const shown = new Set(rows.shown);
         for (const file of folder.files) {
-          const mark = marks.get(file);
+          const mark = (touring ? tourMarks : marks).get(file);
           if (!mark) continue;
           if (shown.has(file)) folderMarks.set(file, mark);
           else hiddenMarks += 1;
@@ -358,7 +387,7 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
         id: service.id,
         type: "service",
         position: { x: box.x, y: box.y },
-        data: { service, active: service.id === activeFolder, dimmed: anyLit && !litFolders.has(service.id) },
+        data: { service, active: service.id === activeFolder || tourMarks.get(service.id) === "active", dimmed: anyLit && !litFolders.has(service.id) },
         draggable: false,
         selectable: false,
         width: box.width,
@@ -366,11 +395,11 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
       });
     }
     return out;
-  }, [graph, layout, colors, folderById, litFolders, marks, activeFile, activeFolder, anyLit, expanded]);
+  }, [graph, layout, colors, folderById, litFolders, marks, activeFile, activeFolder, anyLit, expanded, touring, tourMarks]);
 
   const edges = useMemo(() => {
     const out: RouteFlowEdge[] = [];
-    const quiet = graph.edges.length > 60;
+    // Calm by default: a faint overview, and only what's pointed at in full.
     for (const edge of graph.edges) {
       const a = layout.folders.get(edge.source);
       const b = layout.folders.get(edge.target);
@@ -386,13 +415,14 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
         data: {
           points,
           curve: true,
-          label: "imports",
+          label: `${edge.count} import${edge.count === 1 ? "" : "s"}`,
           labelAt: touching ? bezierPoint(points, 0.5) : null,
           dashed: false,
           active: touching,
-          faded: activeFile !== null || (activeFolder !== null && !touching) || (!anyLit && quiet),
-          hidden: activeFile !== null,
-          count: edge.count,
+          faded: !touching,
+          hidden: activeFile !== null || touring,
+          // The label already says how many.
+          count: 1,
         },
         zIndex: touching ? 5 : 0,
       });
@@ -415,8 +445,31 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
       for (const target of graph.imports.get(activeFile) ?? []) add(activeFile, target, USES, "uses");
       for (const source of graph.usedBy.get(activeFile) ?? []) add(source, activeFile, USED_BY, "used-by");
     }
+    // Following a request: one arrow per step so far.
+    if (touring) {
+      tour.slice(1, step! + 1).forEach((s, i) => {
+        const from = s.from!;
+        const fromBox = from.startsWith(SERVICE_PREFIX) ? from : folderIdOf(from);
+        const toBox = s.key.startsWith(SERVICE_PREFIX) ? s.key : folderIdOf(s.key);
+        const a = layout.folders.get(fromBox);
+        const b = layout.folders.get(toBox);
+        if (!a || !b) return;
+        const points =
+          (!from.startsWith(SERVICE_PREFIX) && !s.key.startsWith(SERVICE_PREFIX) ? fileCurve(layout, fromBox, from, toBox, s.key) : null) ?? boxCurve(a, b);
+        const current = i + 1 === step;
+        out.push({
+          id: `tour:${i}`,
+          source: fromBox,
+          target: toBox,
+          type: "route",
+          markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color: "var(--primary)" },
+          data: { points, curve: true, label: `${i + 1} → ${i + 2}`, labelAt: current ? bezierPoint(points, 0.5) : null, dashed: !current, active: true, faded: false, hidden: false, count: 1 },
+          zIndex: 20,
+        });
+      });
+    }
     return out;
-  }, [graph, layout, activeFile, activeFolder, anyLit]);
+  }, [graph, layout, activeFile, activeFolder, touring, tour, step]);
 
   // Pointing and clicking inside a folder box: rows, the header, "more files".
   const target = (event: MouseEvent) => {
@@ -514,6 +567,7 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
       folderPart={folderPart}
       marks={treeMarks}
       partial={!given.repoFiles}
+      hidden={given.hiddenFiles}
       className="h-full"
     />
   );
@@ -541,24 +595,71 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
       document.removeEventListener("keydown", onKey);
     };
   }, [fullscreen, exitFullscreen]);
-  // A small repository fits on screen; a big one opens on its first section's
-  // top corner, close enough to read the file names.
-  const big = layout.width > 2600 || layout.height > 2600;
-  const firstSection = layout.sections.get(graph.sections[0]?.id ?? "");
+  // The map opens on the Frontend lane (or the first lane with something in
+  // it), close enough to read the file names; a small repository fits whole.
+  const small = layout.width < 1700 && layout.height < 1100;
+  const firstLane = graph.sections.find((s) => s.folderIds.length || s.serviceIds.length);
+  const firstBox = layout.sections.get(firstLane?.id ?? "");
   const opening = useCallback(() => {
-    if (big && firstSection) {
-      const box = { x: firstSection.x, y: firstSection.y, width: Math.min(firstSection.width, 1500), height: Math.min(firstSection.height, 900) };
+    if (!small && firstBox) {
+      const box = { x: firstBox.x, y: firstBox.y, width: Math.min(firstBox.width, narrow ? 330 : 1300), height: Math.min(firstBox.height, narrow ? 600 : 760) };
       void fitBounds(box, { padding: 0.02, duration: 0 });
     } else void fitView({ padding: 0.06, duration: 0 });
-  }, [big, firstSection, fitBounds, fitView]);
+  }, [small, firstBox, narrow, fitBounds, fitView]);
   const openedFor = useRef<string | null>(null);
   useEffect(() => {
-    const key = String(fullscreen);
+    const key = `${fullscreen}:${narrow}`;
     if (openedFor.current === key) return;
     openedFor.current = key;
     const frame = requestAnimationFrame(opening);
     return () => cancelAnimationFrame(frame);
-  }, [fullscreen, opening]);
+  }, [fullscreen, narrow, opening]);
+
+  // Following a request: open the folders its files are folded in, and bring each step into view.
+  const startTour = useCallback(() => {
+    if (!tour.length) return;
+    setSelectedFile(null);
+    setSelectedFolder(null);
+    setExpanded((current) => {
+      const next = new Set(current);
+      for (const s of tour) {
+        if (s.key.startsWith(SERVICE_PREFIX)) continue;
+        const folder = folderById.get(folderIdOf(s.key));
+        if (folder && folder.files.indexOf(s.key) >= ROWS_SHOWN) next.add(folder.id);
+      }
+      return next;
+    });
+    setStep(0);
+  }, [tour, folderById]);
+  useEffect(() => {
+    if (!touring) return;
+    const boxOf = (key: string) => layout.folders.get(key.startsWith(SERVICE_PREFIX) ? key : folderIdOf(key));
+    const here = tour[step!]!;
+    const boxes = [boxOf(here.key), here.from ? boxOf(here.from) : undefined].filter((b): b is NonNullable<typeof b> => Boolean(b));
+    if (!boxes.length) return;
+    const x = Math.min(...boxes.map((b) => b.x));
+    const y = Math.min(...boxes.map((b) => b.y));
+    const bounds = { x, y, width: Math.max(...boxes.map((b) => b.x + b.width)) - x, height: Math.min(Math.max(...boxes.map((b) => b.y + b.height)) - y, 1400) };
+    const frame = requestAnimationFrame(() => void fitBounds(bounds, { padding: 0.25, duration: 600 }));
+    return () => cancelAnimationFrame(frame);
+  }, [touring, step, tour, layout, fitBounds]);
+  useEffect(() => {
+    if (!touring) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "ArrowRight") setStep((i) => (i === null ? i : Math.min(i + 1, tour.length - 1)));
+      else if (event.key === "ArrowLeft") setStep((i) => (i === null ? i : Math.max(i - 1, 0)));
+      else if (event.key === "Escape") setStep(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [touring, tour.length]);
+
+  const partOf = useMemo(() => {
+    const map = new Map<string, ArchitectureNode>();
+    for (const node of placed.nodes) for (const file of node.files) if (!map.has(file)) map.set(file, node);
+    return map;
+  }, [placed]);
+  const laneOfFolder = useMemo(() => new Map(graph.sections.flatMap((section) => section.folderIds.map((id) => [id, section.lane] as const))), [graph.sections]);
 
   const panel = (
     <FolderPanel
@@ -567,6 +668,7 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
       folder={selectedFolder}
       fileUrl={(path) => (fileUrlBase ? `${fileUrlBase}${path.split("/").map(encodeURIComponent).join("/")}` : null)}
       onGo={goTo}
+      summary={(box) => folderSummary(box, laneOfFolder.get(box.id) ?? "docs", partOf)}
       onClose={() => {
         setSelectedFile(null);
         setSelectedFolder(null);
@@ -598,6 +700,19 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
               <span className="text-muted-foreground tabular-nums">{section.folderIds.length + section.serviceIds.length}</span>
             </button>
           ))}
+          <button
+            type="button"
+            onClick={touring ? () => setStep(null) : startTour}
+            disabled={!tour.length}
+            className={cn(
+              "flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors disabled:opacity-40",
+              touring ? "bg-primary text-primary-foreground border-primary" : "border-primary/50 text-primary hover:bg-primary/10",
+            )}
+            title={tour.length ? "Walk through one request, from a screen to the database" : "No request path was found in this code"}
+          >
+            <Route className="size-3.5" />
+            {touring ? "Stop following" : "Follow a request"}
+          </button>
           <button
             type="button"
             aria-pressed={showFiles}
@@ -694,7 +809,8 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
               {fullscreen ? "Exit full screen" : "Full screen"}
             </button>
           </div>
-          <p className="text-muted-foreground bg-card/85 pointer-events-none absolute top-3 left-3 flex items-center gap-3 rounded-md border px-2.5 py-1 text-xs backdrop-blur">
+          {touring ? <TourCard steps={tour} step={step!} onStep={setStep} /> : null}
+          <p className="text-muted-foreground bg-card/85 pointer-events-none absolute top-3 left-3 hidden items-center gap-3 rounded-md border px-2.5 py-1 text-xs backdrop-blur sm:flex">
             <span>Point at a file to see its links</span>
             <span className="flex items-center gap-1">
               <span className="size-2 rounded-full" style={{ background: USES }} aria-hidden />
@@ -716,6 +832,55 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
   );
 }
 
+function TourCard({ steps, step, onStep }: { steps: TourStep[]; step: number; onStep: (step: number | null) => void }) {
+  const here = steps[step]!;
+  const last = step === steps.length - 1;
+  const where = here.key.startsWith(SERVICE_PREFIX) ? null : here.key;
+  return (
+    <div
+      className="bg-card absolute bottom-4 left-1/2 z-20 w-[min(36rem,calc(100%-1.5rem))] -translate-x-1/2 rounded-xl border p-4 shadow-xl"
+      role="dialog"
+      aria-label="Follow a request"
+    >
+      <div className="flex items-center gap-2 text-xs">
+        <span className="bg-primary text-primary-foreground rounded-full px-2 py-0.5 font-semibold tabular-nums">
+          {step + 1} / {steps.length}
+        </span>
+        <span className="text-primary font-medium">{here.role}</span>
+        <div className="ml-auto flex gap-1" aria-hidden>
+          {steps.map((s, i) => (
+            <span key={s.key + i} className={cn("h-1.5 w-5 rounded-full", i <= step ? "bg-primary" : "bg-muted")} />
+          ))}
+        </div>
+        <button type="button" onClick={() => onStep(null)} className="text-muted-foreground hover:text-foreground -mr-1 grid size-7 place-items-center rounded-md" aria-label="Stop following">
+          <X className="size-4" />
+        </button>
+      </div>
+      <p className="mt-2.5 text-[15px] leading-relaxed">{here.sentence}</p>
+      {where ? <p className="text-muted-foreground mt-1 truncate text-left font-mono text-[11px]" dir="rtl"><bdi>{where}</bdi></p> : null}
+      <div className="mt-3 flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => onStep(step - 1)}
+          disabled={step === 0}
+          className="hover:bg-accent rounded-md border px-3 py-1.5 text-xs font-medium disabled:opacity-40"
+        >
+          Back
+        </button>
+        <button
+          type="button"
+          onClick={() => onStep(last ? null : step + 1)}
+          className="bg-primary text-primary-foreground hover:bg-primary/90 rounded-md px-3 py-1.5 text-xs font-medium"
+          autoFocus
+        >
+          {last ? "Done" : "Next"}
+        </button>
+        <span className="text-muted-foreground ml-auto hidden text-[11px] sm:inline">← → to move, Esc to stop</span>
+      </div>
+    </div>
+  );
+}
+
 function FolderPanel({
   graph,
   file,
@@ -723,8 +888,10 @@ function FolderPanel({
   fileUrl,
   onGo,
   onClose,
+  summary,
 }: {
   graph: ReturnType<typeof buildFolderGraph>;
+  summary: (box: FolderBox) => string;
   file: string | null;
   folder: string | null;
   fileUrl: (path: string) => string | null;
@@ -823,6 +990,7 @@ function FolderPanel({
       box.dir ? `${box.dir}/` : "/ (top level)",
       `${box.files.length} file${box.files.length === 1 ? "" : "s"}`,
       <>
+        <p className="text-[13px] leading-relaxed">{summary(box)}</p>
         {list("Uses folders", out, "target", "Its files import nothing from other folders.")}
         {list("Used by folders", into, "source", "No other folder imports its files.")}
         <FileList title="Files" files={box.files} empty="" onGo={onGo} />
