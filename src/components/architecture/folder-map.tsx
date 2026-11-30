@@ -18,12 +18,22 @@ import {
   ReactFlow,
   useReactFlow,
 } from "@xyflow/react";
-import { ArrowDownRight, ArrowUpLeft, ChevronDown, ExternalLink, File, FolderOpen, FolderTree, Maximize, Minimize, X } from "lucide-react";
+import { ArrowDownRight, ArrowUpLeft, ChevronDown, Cloud, Database, ExternalLink, File, FolderOpen, FolderTree, Maximize, Minimize, X } from "lucide-react";
 
 import { placeEveryFile } from "@/lib/architecture/all-files";
-import { FILE_ROW, FOLDER_HEADER, FOLDER_WIDTH, type FolderLayout, type FolderRows, fileCurve, layoutFolders } from "@/lib/architecture/folder-layout";
-import { buildFolderGraph, DIR_PREFIX, type FolderBox, folderIdOf } from "@/lib/architecture/folders";
-import { bezierPoint, curveBetween } from "@/lib/architecture/layout";
+import {
+  boxCurve,
+  FILE_ROW,
+  FOLDER_HEADER,
+  FOLDER_WIDTH,
+  type FolderLayout,
+  type FolderRows,
+  fileCurve,
+  layoutFolders,
+  SERVICE_HEIGHT,
+} from "@/lib/architecture/folder-layout";
+import { buildFolderGraph, DIR_PREFIX, type FolderBox, folderIdOf, type LaneId, SERVICE_PREFIX, type ServiceBox } from "@/lib/architecture/folders";
+import { bezierPoint } from "@/lib/architecture/layout";
 import type { Architecture } from "@/lib/architecture/types";
 import { cn } from "@/lib/utils";
 import { FileTree } from "./file-tree";
@@ -41,8 +51,14 @@ export type MapMode = "parts" | "folders";
 
 const USES = "var(--layer-frontend)";
 const USED_BY = "var(--layer-data)";
-const TONES = ["var(--layer-frontend)", "var(--layer-backend)", "var(--layer-api)", "var(--layer-data)", "var(--tone-rose)", "var(--layer-external)"];
 const SLATE = "var(--muted-foreground)";
+const LANE_COLORS: Record<LaneId, string> = {
+  frontend: "var(--layer-frontend)",
+  api: "var(--layer-api)",
+  backend: "var(--layer-backend)",
+  external: "var(--layer-external)",
+  docs: SLATE,
+};
 
 export function MapModeSwitch({ mode, onMode }: { mode: MapMode; onMode: (mode: MapMode) => void }) {
   return (
@@ -159,7 +175,7 @@ const FolderNode = memo(function FolderNode({ data }: NodeProps<FolderFlowNode>)
   );
 });
 
-type SectionData = { title: string; folders: number; files: number; width: number; height: number; color: string };
+type SectionData = { title: string; folders: number; files: number; services: number; width: number; height: number; color: string };
 type SectionFlowNode = Node<SectionData, "folderSection">;
 
 const FolderSectionNode = memo(function FolderSectionNode({ data }: NodeProps<SectionFlowNode>) {
@@ -180,14 +196,49 @@ const FolderSectionNode = memo(function FolderSectionNode({ data }: NodeProps<Se
           {data.title}
         </span>
         <span className="text-muted-foreground text-[12px]">
-          {data.folders} folder{data.folders === 1 ? "" : "s"}, {data.files.toLocaleString()} file{data.files === 1 ? "" : "s"}
+          {data.services
+            ? `${data.services} service${data.services === 1 ? "" : "s"}`
+            : `${data.folders} folder${data.folders === 1 ? "" : "s"}, ${data.files.toLocaleString()} file${data.files === 1 ? "" : "s"}`}
         </span>
+      </div>
+      {!data.folders && !data.services ? <p className="text-muted-foreground px-5 pt-2 text-[12px]">None in this repository.</p> : null}
+    </div>
+  );
+});
+
+type ServiceData = { service: ServiceBox; active: boolean; dimmed: boolean };
+type ServiceFlowNode = Node<ServiceData, "service">;
+
+/** An outside service the code talks to, drawn dashed like on the Parts map. */
+const ServiceNode = memo(function ServiceNode({ data }: NodeProps<ServiceFlowNode>) {
+  const { service, active, dimmed } = data;
+  const Icon = service.store ? Database : Cloud;
+  return (
+    <div
+      data-service={service.id}
+      style={{ width: FOLDER_WIDTH, height: SERVICE_HEIGHT, ["--tone" as string]: "var(--layer-external)" }}
+      className={cn(
+        "flex cursor-pointer items-center gap-3 border border-dashed bg-[color-mix(in_oklch,var(--tone)_6%,var(--card))] px-3.5 transition-[opacity,border-color] duration-200 [border-color:color-mix(in_oklch,var(--tone)_55%,transparent)]",
+        service.store ? "rounded-[18px/12px]" : "rounded-xl",
+        active && "border-solid [border-color:var(--tone)]",
+        dimmed && "opacity-35",
+      )}
+      title={service.description}
+    >
+      <Handle type="target" position={Position.Top} className={HIDDEN_HANDLE} isConnectable={false} />
+      <Handle type="source" position={Position.Bottom} className={HIDDEN_HANDLE} isConnectable={false} />
+      <span className="grid size-9 shrink-0 place-items-center rounded-lg" style={{ background: "color-mix(in oklch, var(--tone) 20%, transparent)", color: "var(--tone)" }}>
+        <Icon className="size-[18px]" aria-hidden />
+      </span>
+      <div className="min-w-0">
+        <p className="truncate text-[13.5px] font-medium">{service.name}</p>
+        <p className="text-muted-foreground text-[11px]">{service.store ? "Database" : "Outside service"}</p>
       </div>
     </div>
   );
 });
 
-const nodeTypes: NodeTypes = { folder: FolderNode, folderSection: FolderSectionNode };
+const nodeTypes: NodeTypes = { folder: FolderNode, folderSection: FolderSectionNode, service: ServiceNode };
 const edgeTypes: EdgeTypes = { route: RouteEdge };
 
 type Props = {
@@ -213,12 +264,7 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
 
   const layout: FolderLayout = useMemo(() => layoutFolders(graph, expanded, fullscreen ? 1.9 : 1.5), [graph, expanded, fullscreen]);
 
-  const colors = useMemo(() => {
-    const map = new Map<string, string>();
-    let i = 0;
-    for (const section of graph.sections) map.set(section.id, section.title === "Project files" ? SLATE : TONES[i++ % TONES.length]!);
-    return map;
-  }, [graph.sections]);
+  const colors = useMemo(() => new Map(graph.sections.map((section) => [section.id, LANE_COLORS[section.lane]])), [graph.sections]);
 
   // What's lit: a file (pointed at, or else clicked), or else a folder.
   const activeFile = hoverFile ?? (hoverFolder ? null : selectedFile);
@@ -246,7 +292,7 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
   const anyLit = litFolders.size > 0;
 
   const nodes = useMemo(() => {
-    const out: (FolderFlowNode | SectionFlowNode)[] = [];
+    const out: (FolderFlowNode | SectionFlowNode | ServiceFlowNode)[] = [];
     for (const section of graph.sections) {
       const box = layout.sections.get(section.id);
       if (!box) continue;
@@ -258,6 +304,7 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
           title: section.title,
           folders: section.folderIds.length,
           files: section.folderIds.reduce((sum, id) => sum + (folderById.get(id)?.files.length ?? 0), 0),
+          services: section.serviceIds.length,
           width: box.width,
           height: box.height,
           color: colors.get(section.id)!,
@@ -304,6 +351,20 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
         height: box.height,
       });
     }
+    for (const service of graph.services) {
+      const box = layout.folders.get(service.id);
+      if (!box) continue;
+      out.push({
+        id: service.id,
+        type: "service",
+        position: { x: box.x, y: box.y },
+        data: { service, active: service.id === activeFolder, dimmed: anyLit && !litFolders.has(service.id) },
+        draggable: false,
+        selectable: false,
+        width: box.width,
+        height: box.height,
+      });
+    }
     return out;
   }, [graph, layout, colors, folderById, litFolders, marks, activeFile, activeFolder, anyLit, expanded]);
 
@@ -315,7 +376,7 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
       const b = layout.folders.get(edge.target);
       if (!a || !b) continue;
       const touching = activeFolder !== null && (edge.source === activeFolder || edge.target === activeFolder);
-      const points = curveBetween(a, b);
+      const points = boxCurve(a, b);
       out.push({
         id: edge.id,
         source: edge.source,
@@ -390,7 +451,9 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
   // Opening a file from the list or the side panel: unfold its folder if needed, then bring its row into view.
   const goTo = useCallback(
     (key: string) => {
-      if (key.startsWith(DIR_PREFIX)) {
+      if (key.startsWith(SERVICE_PREFIX)) {
+        selectFolder(key);
+      } else if (key.startsWith(DIR_PREFIX)) {
         if (!folderById.has(key)) return;
         selectFolder(key);
       } else {
@@ -406,13 +469,14 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
   );
   useEffect(() => {
     if (!centerOn) return;
-    const folderId = centerOn.startsWith(DIR_PREFIX) ? centerOn : folderIdOf(centerOn);
+    const whole = centerOn.startsWith(DIR_PREFIX) || centerOn.startsWith(SERVICE_PREFIX);
+    const folderId = whole ? centerOn : folderIdOf(centerOn);
     const box = layout.folders.get(folderId);
-    const rows = layout.rows.get(folderId);
-    if (!box || !rows) return;
+    const rows = layout.rows.get(folderId) ?? { shown: [], hidden: 0 };
+    if (!box) return;
     const frame = requestAnimationFrame(() => {
       const zoom = Math.max(getZoom(), 0.9);
-      if (centerOn.startsWith(DIR_PREFIX)) void fitBounds(box, { padding: 0.6, duration: 500 });
+      if (whole) void fitBounds(box, { padding: 0.6, duration: 500 });
       else {
         const index = Math.max(0, rows.shown.indexOf(centerOn));
         void setCenter(box.x + box.width / 2, box.y + FOLDER_HEADER + index * FILE_ROW, { zoom, duration: 500 });
@@ -531,7 +595,7 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
             >
               <span className="size-2 rounded-full" style={{ background: colors.get(section.id) }} />
               {section.title}
-              <span className="text-muted-foreground tabular-nums">{section.folderIds.length}</span>
+              <span className="text-muted-foreground tabular-nums">{section.folderIds.length + section.serviceIds.length}</span>
             </button>
           ))}
           <button
@@ -558,6 +622,7 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
             onNodeClick={(event, node) => {
+              if (node.type === "service") return selectFolder(node.id);
               if (node.type !== "folder") return;
               const hit = target(event);
               if (!hit) return;
@@ -566,6 +631,11 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
               else toggleFolder(hit.value);
             }}
             onNodeMouseMove={(event, node) => {
+              if (node.type === "service") {
+                setHoverFile(null);
+                setHoverFolder((current) => (current === node.id ? current : node.id));
+                return;
+              }
               if (node.type !== "folder") return;
               const hit = target(event);
               const file = hit?.kind === "file" ? hit.value : null;
@@ -707,11 +777,15 @@ function FolderPanel({
   }
 
   if (folder) {
+    const service = graph.services.find((x) => x.id === folder);
     const box = graph.folders.find((f) => f.id === folder);
-    if (!box) return null;
+    if (!box && !service) return null;
     const out = graph.edges.filter((e) => e.source === folder).sort((a, b) => b.count - a.count);
     const into = graph.edges.filter((e) => e.target === folder).sort((a, b) => b.count - a.count);
-    const label = (id: string) => `${id.slice(DIR_PREFIX.length) || "/ (top level)"}/`.replace(/\/\/$/, "/");
+    const label = (id: string) =>
+      id.startsWith(SERVICE_PREFIX)
+        ? (graph.services.find((x) => x.id === id)?.name ?? id)
+        : `${id.slice(DIR_PREFIX.length) || "/ (top level)"}/`.replace(/\/\/$/, "/");
     const list = (title: string, edges: typeof out, key: "source" | "target", empty: string) => (
       <section>
         <h3 className="text-muted-foreground mb-2 text-xs font-medium">
@@ -734,6 +808,17 @@ function FolderPanel({
         )}
       </section>
     );
+    if (service) {
+      return shell(
+        service.name,
+        service.store ? "Database" : "Outside service",
+        <>
+          <p className="text-muted-foreground text-xs leading-relaxed">{service.description}</p>
+          {list("Used by folders", into, "source", "No folder was found talking to it.")}
+        </>,
+      );
+    }
+    if (!box) return null;
     return shell(
       box.dir ? `${box.dir}/` : "/ (top level)",
       `${box.files.length} file${box.files.length === 1 ? "" : "s"}`,
@@ -750,8 +835,9 @@ function FolderPanel({
       <p className="font-medium">Reading the folders</p>
       <ul className="text-muted-foreground space-y-2.5 text-xs leading-relaxed">
         <li>
-          <span className="text-foreground font-medium">Every box is a folder</span> of the repository, listing each of its
-          files. Sections are the top folders, like backend/ and frontend/.
+          <span className="text-foreground font-medium">Every box is a real folder</span> of the repository, listing each
+          of its files, exactly as on GitHub. Each sits in its lane: Frontend, API, Backend, External services, or Docs
+          &amp; setup.
         </li>
         <li>
           <span className="text-foreground font-medium">Point at a file</span> to see the files it uses (blue) and the files

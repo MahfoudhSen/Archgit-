@@ -1,17 +1,11 @@
-import dagre from "@dagrejs/dagre";
-
 import type { Box, Point } from "./layout";
 import type { FolderBox, FolderGraph } from "./folders";
 
 /**
- * Places the Folders view. Each section (top folder) is laid out on its own:
- * folders that import each other flow top to bottom from user to used, and
- * folders with no imports inside the section wrap into tidy rows below. Then
- * the sections are packed into rows, the ones that use others first.
- *
- * A folder box lists its files one per row. Very long folders (hundreds of
- * translation files) show their first rows and a "more files" row that opens
- * the rest.
+ * Places the Folders view as an architecture diagram: one lane per role, each
+ * holding the repository's real folders. A folder box lists its files one per
+ * row. Very long folders (hundreds of translation files) show their first rows
+ * and a "more files" row that opens the rest.
  */
 
 export const FOLDER_WIDTH = 264;
@@ -22,10 +16,10 @@ const FOLDER_FOOT = 8;
 export const ROWS_SHOWN = 18;
 const SECTION_HEADER = 40;
 const SECTION_PAD = 22;
-const SECTION_GAP = 90;
+const LANE_GAP = 80;
 const GRID_GAP = 26;
-/** Sections with more folders than this sit in columns instead of flowing by their imports. */
-const FLOW_MAX = 24;
+const EMPTY_LANE = 120;
+export const SERVICE_HEIGHT = 64;
 
 export type FolderRows = { shown: string[]; hidden: number };
 
@@ -39,6 +33,7 @@ export function folderHeight(rows: FolderRows): number {
 }
 
 export type FolderLayout = {
+  /** Folder boxes and outside-service boxes. */
   folders: Map<string, Box>;
   sections: Map<string, Box>;
   rows: Map<string, FolderRows>;
@@ -46,102 +41,81 @@ export type FolderLayout = {
   height: number;
 };
 
+/**
+ * The lanes stand side by side, left to right in the order a request travels:
+ * Frontend, API, Backend, External services, then Docs & setup. Inside a lane,
+ * folders sit in path order (siblings together, like the file list), filling
+ * as many columns as it takes to keep every lane about the same height.
+ */
 export function layoutFolders(graph: FolderGraph, expanded: ReadonlySet<string> = new Set(), aspect = 1.6): FolderLayout {
   const rows = new Map(graph.folders.map((f) => [f.id, rowsOf(f, expanded)]));
   const byId = new Map(graph.folders.map((f) => [f.id, f]));
+  const heightOf = (id: string) => (rows.has(id) ? folderHeight(rows.get(id)!) : SERVICE_HEIGHT);
 
-  // 1. Each section on its own, at (0, 0).
-  const blocks = graph.sections.map((section) => {
-    const ids = new Set(section.folderIds);
-    const inner = graph.edges.filter((e) => ids.has(e.source) && ids.has(e.target));
-    const connected = new Set(inner.flatMap((e) => [e.source, e.target]));
-    const local = new Map<string, Point>();
-    let width = 0;
-    let height = 0;
+  const itemsOf = (section: FolderGraph["sections"][number]) => [
+    ...[...section.folderIds].sort((x, y) => byId.get(x)!.dir.localeCompare(byId.get(y)!.dir)),
+    ...section.serviceIds,
+  ];
+  const total = graph.sections.reduce((sum, section) => sum + itemsOf(section).reduce((s, id) => s + heightOf(id) + GRID_GAP, 0), 0);
+  // The height every lane aims for, so the whole diagram is about `aspect` times wider than tall.
+  const target = Math.max(EMPTY_LANE, Math.sqrt((total * (FOLDER_WIDTH + GRID_GAP)) / aspect));
 
-    // Small sections flow from user to used; big ones (dozens of folders)
-    // would sprawl that way, so their folders sit in columns in path order,
-    // siblings next to each other, like the file list.
-    const flow = connected.size > 0 && section.folderIds.length <= FLOW_MAX;
-    const flowing = flow ? connected : new Set<string>();
-    if (flow) {
-      const g = new dagre.graphlib.Graph();
-      g.setGraph({ rankdir: "TB", nodesep: 30, ranksep: 64, marginx: 0, marginy: 0 });
-      g.setDefaultEdgeLabel(() => ({}));
-      for (const id of flowing) g.setNode(id, { width: FOLDER_WIDTH, height: folderHeight(rows.get(id)!) });
-      for (const edge of inner) g.setEdge(edge.source, edge.target, { weight: edge.count });
-      dagre.layout(g);
-      for (const id of flowing) {
-        const node = g.node(id);
-        local.set(id, { x: node.x - node.width / 2, y: node.y - node.height / 2 });
-        width = Math.max(width, node.x + node.width / 2);
-        height = Math.max(height, node.y + node.height / 2);
-      }
-    }
-
-    const rest = section.folderIds.filter((id) => !flowing.has(id)).sort((x, y) => byId.get(x)!.dir.localeCompare(byId.get(y)!.dir));
-    if (rest.length) {
-      const top = flowing.size ? height + GRID_GAP * 2 : 0;
-      const heights = rest.map((id) => folderHeight(rows.get(id)!) + GRID_GAP);
-      const total = heights.reduce((sum, h) => sum + h, 0);
-      const minColumns = flowing.size ? Math.max(1, Math.round((width + GRID_GAP) / (FOLDER_WIDTH + GRID_GAP))) : 1;
-      const columns = Math.min(rest.length, Math.max(minColumns, Math.round(Math.sqrt((total * aspect) / (FOLDER_WIDTH + GRID_GAP)))));
-      const target = total / columns;
-      let column = 0;
-      let y = 0;
-      let tallest = 0;
-      rest.forEach((id, i) => {
-        if (y > 0 && y + heights[i]! / 2 > target && column < columns - 1) {
-          column += 1;
-          y = 0;
-        }
-        local.set(id, { x: column * (FOLDER_WIDTH + GRID_GAP), y: top + y });
-        y += heights[i]!;
-        tallest = Math.max(tallest, y);
-      });
-      width = Math.max(width, (column + 1) * (FOLDER_WIDTH + GRID_GAP) - GRID_GAP);
-      height = Math.max(height, top + tallest - GRID_GAP);
-    }
-
-    return {
-      id: section.id,
-      local,
-      width: width + SECTION_PAD * 2,
-      height: height + SECTION_HEADER + SECTION_PAD,
-    };
-  });
-
-  // 2. Sections packed into rows, about `aspect` times wider than tall.
-  const area = blocks.reduce((sum, b) => sum + (b.width + SECTION_GAP) * (b.height + SECTION_GAP), 0);
-  const rowWidth = Math.max(Math.sqrt(area * aspect), ...blocks.map((b) => b.width));
   const folders = new Map<string, Box>();
   const sections = new Map<string, Box>();
   let x = 0;
-  let y = 0;
-  let rowHeight = 0;
-  let totalWidth = 0;
-  for (const block of blocks) {
-    if (x > 0 && x + block.width > rowWidth) {
-      x = 0;
-      y += rowHeight + SECTION_GAP;
-      rowHeight = 0;
-    }
-    sections.set(block.id, { x, y, width: block.width, height: block.height });
-    for (const [id, point] of block.local) {
-      const folder = byId.get(id)!;
+  let tallest = EMPTY_LANE;
+  const placed: { id: string; width: number; height: number }[] = [];
+  for (const section of graph.sections) {
+    const items = itemsOf(section);
+    const laneTotal = items.reduce((s, id) => s + heightOf(id) + GRID_GAP, 0);
+    const columns = Math.max(1, Math.ceil(laneTotal / target - 0.15));
+    const perColumn = laneTotal / columns;
+    let column = 0;
+    let y = 0;
+    let laneHeight = 0;
+    for (const id of items) {
+      const h = heightOf(id) + GRID_GAP;
+      if (y > 0 && y + h / 2 > perColumn && column < columns - 1) {
+        column += 1;
+        y = 0;
+      }
       folders.set(id, {
-        x: x + SECTION_PAD + point.x,
-        y: y + SECTION_HEADER + point.y,
+        x: x + SECTION_PAD + column * (FOLDER_WIDTH + GRID_GAP),
+        y: SECTION_HEADER + y,
         width: FOLDER_WIDTH,
-        height: folderHeight(rows.get(folder.id)!),
+        height: heightOf(id),
       });
+      y += h;
+      laneHeight = Math.max(laneHeight, y - GRID_GAP);
     }
-    x += block.width + SECTION_GAP;
-    rowHeight = Math.max(rowHeight, block.height);
-    totalWidth = Math.max(totalWidth, x - SECTION_GAP);
+    const width = SECTION_PAD * 2 + (column + 1) * (FOLDER_WIDTH + GRID_GAP) - GRID_GAP;
+    placed.push({ id: section.id, width, height: laneHeight });
+    tallest = Math.max(tallest, laneHeight);
+    sections.set(section.id, { x, y: 0, width, height: 0 });
+    x += width + LANE_GAP;
   }
+  // Every lane as tall as the tallest, so they read as one diagram.
+  const height = SECTION_HEADER + tallest + SECTION_PAD;
+  for (const lane of placed) sections.set(lane.id, { ...sections.get(lane.id)!, height });
 
-  return { folders, sections, rows, width: totalWidth, height: y + rowHeight };
+  return { folders, sections, rows, width: x - LANE_GAP, height };
+}
+
+/** A curve between two boxes, leaving and entering on the sides that face each other. */
+export function boxCurve(a: Box, b: Box): Point[] {
+  const ay = a.y + Math.min(a.height / 2, 60);
+  const by = b.y + Math.min(b.height / 2, 60);
+  if (b.x >= a.x + a.width) return sideCurve({ x: a.x + a.width, y: ay }, { x: b.x, y: by }, 1);
+  if (b.x + b.width <= a.x) return sideCurve({ x: a.x, y: ay }, { x: b.x + b.width, y: by }, -1);
+  const bulge = 40 + Math.min(120, Math.abs(by - ay) / 4);
+  const start = { x: a.x + a.width, y: ay };
+  const end = { x: b.x + b.width, y: by };
+  return [start, { x: start.x + bulge, y: start.y }, { x: end.x + bulge, y: end.y }, end];
+}
+
+function sideCurve(start: Point, end: Point, dir: 1 | -1): Point[] {
+  const pull = Math.max(50, Math.abs(end.x - start.x) / 2.2);
+  return [start, { x: start.x + pull * dir, y: start.y }, { x: end.x - pull * dir, y: end.y }, end];
 }
 
 /** Where a file's row sits: the middle of its row, or of the "more files" row when it's folded away. */

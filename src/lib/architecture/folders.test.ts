@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { fileCurve, layoutFolders, ROWS_SHOWN, rowPoint } from "./folder-layout";
+import { placeEveryFile } from "./all-files";
 import { buildFolderGraph } from "./folders";
 import type { Architecture, ArchitectureNode } from "./types";
 
@@ -66,14 +67,27 @@ describe("buildFolderGraph", () => {
     expect(graph.edges.some((e) => e.source === e.target)).toBe(false);
   });
 
-  it("groups folders into sections by their top folder", () => {
-    const section = (dir: string) => graph.sections.find((s) => s.folderIds.includes(folder(dir)!.id))?.title;
-    expect(section("backend/app")).toBe("Backend");
-    expect(section("backend/tests")).toBe("Backend");
-    expect(section("frontend/src/client")).toBe("Frontend");
-    expect(section(".github/workflows")).toBe("Project files");
-    expect(section("")).toBe("Project files");
-    expect(graph.sections.at(-1)?.title).toBe("Project files");
+  it("sorts every folder into one of the five lanes, which are always there", () => {
+    const laned = buildFolderGraph(
+      placeEveryFile({
+        ...arch,
+        nodes: [
+          ...arch.nodes,
+          { ...part("web", ["frontend/src/routes/index.tsx", "frontend/src/client/sdk.ts"]), layer: "frontend" },
+          { ...part("db", []), layer: "external", type: "database", name: "PostgreSQL" },
+        ],
+        edges: [...arch.edges, { id: "q", source: "crud", target: "db", relationship: "queries", weight: 1 }],
+      } as Architecture),
+    );
+    expect(laned.sections.map((s) => s.title)).toEqual(["Frontend", "API", "Backend", "External services", "Docs & setup"]);
+    const lane = (dir: string) => laned.sections.find((s) => s.folderIds.includes(`dir:${dir}`))?.lane;
+    expect(lane("frontend/src/routes")).toBe("frontend");
+    expect(lane("backend/app")).toBe("backend");
+    expect(lane("backend/tests")).toBe("backend");
+    expect(lane(".github/workflows")).toBe("docs");
+    expect(lane("")).toBe("docs");
+    expect(laned.sections.find((s) => s.lane === "external")?.serviceIds).toEqual(["ext:db"]);
+    expect(laned.edges.some((e) => e.source === "dir:backend/app" && e.target === "ext:db")).toBe(true);
   });
 
   it("falls back to the parts' connections for maps without file imports", () => {
