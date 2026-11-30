@@ -2,7 +2,7 @@ import "server-only";
 
 import { type Architecture, repoFileList } from "@/lib/architecture/types";
 import { githubClientFor } from "@/server/github/connection";
-import { listedFiles } from "@/server/ingestion/filters";
+import { hiddenSecretCount, listedFiles } from "@/server/ingestion/filters";
 
 /**
  * A project map made before maps kept their file list gets it straight from
@@ -14,7 +14,7 @@ export async function withRepoFiles(architecture: Architecture, input: { userId:
   try {
     const github = await githubClientFor(input.userId);
     const tree = await github.getTree(input.repo, architecture.commitSha);
-    return { ...architecture, repoFiles: repoFileList(listedFiles(tree.tree)) };
+    return { ...architecture, repoFiles: repoFileList(listedFiles(tree.tree)), hiddenFiles: hiddenSecretCount(tree.tree) };
   } catch {
     return architecture;
   }

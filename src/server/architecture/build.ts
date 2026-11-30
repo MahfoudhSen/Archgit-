@@ -37,6 +37,8 @@ export type BuildInput = {
   now?: Date;
   /** Every file in the repository, for the file tree beside the map; defaults to the analyzed files. */
   allPaths?: string[];
+  /** Secret files (.env…) left out of allPaths, so the map can say so. */
+  hiddenFiles?: number;
 };
 
 const MAX_PER_TYPE: Partial<Record<NodeType, number>> = { page: 12, api: 12, service: 12, component: 8, utility: 6, model: 6 };
@@ -585,7 +587,7 @@ function mergeConnectedProjects(input: BuildInput, projects: RepoProject[]): Rep
 /** Builds the map, keeping separate projects in one repository apart. */
 export function buildArchitecture(input: BuildInput): Architecture {
   const repoFiles = repoFileList(input.allPaths ?? input.files.map((f) => f.path));
-  return { ...buildMap(input), repoFiles, fileLinks: fileLinks(input, repoFiles) };
+  return { ...buildMap(input), repoFiles, fileLinks: fileLinks(input, repoFiles), hiddenFiles: input.hiddenFiles ?? 0 };
 }
 
 /** Every import from one repository file to another, as positions in the file list. */

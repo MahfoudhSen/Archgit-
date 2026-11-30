@@ -93,12 +93,14 @@ type Props = {
   partial?: boolean;
   /** What a folder row points at; by default, the part all its files belong to. */
   folderPart?: (path: string) => string | undefined;
+  /** Secret files (.env…) left out on purpose. */
+  hidden?: number;
   /** Files to mark as connected to the active one, and how. */
   marks?: ReadonlyMap<string, "uses" | "used-by">;
   className?: string;
 };
 
-export const FileTree = memo(function FileTree({ paths, partOf, activePart, onPoint, onOpen, partial, folderPart: folderPartOf, marks, className }: Props) {
+export const FileTree = memo(function FileTree({ paths, partOf, activePart, onPoint, onOpen, partial, folderPart: folderPartOf, marks, hidden, className }: Props) {
   const [filter, setFilter] = useState("");
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const list = useRef<HTMLUListElement>(null);
@@ -177,6 +179,11 @@ export const FileTree = memo(function FileTree({ paths, partOf, activePart, onPo
           </button>
         ) : null}
       </label>
+      {hidden ? (
+        <p className="text-muted-foreground mx-3 mt-2 text-[11px] leading-snug" title="Files like .env hold passwords and keys">
+          {hidden} secret file{hidden === 1 ? " is" : "s are"} hidden (.env and similar), so their passwords and keys stay private.
+        </p>
+      ) : null}
       {partial ? (
         <p className="text-muted-foreground mx-3 mt-2 text-[11px]">Showing the files on the map. Re-analyze to list every file.</p>
       ) : null}

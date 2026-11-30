@@ -87,7 +87,7 @@ const edgeSchema = z.object({
 });
 
 /** Bumped when maps gain detail, so saved guest maps are made again. */
-export const MAP_REVISION = 9;
+export const MAP_REVISION = 10;
 
 export const architectureSchema = z.object({
   version: z.literal(1),
@@ -123,6 +123,8 @@ export const architectureSchema = z.object({
    * Which file uses which, as positions in repoFiles: [from, to]. Draws the
    * arrows between folders. Maps made before it existed don't have it.
    */
+  /** Secret files (.env and the like) left out of repoFiles on purpose. */
+  hiddenFiles: z.number().int().nonnegative().optional(),
   fileLinks: z.array(z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()])).optional(),
 });
 

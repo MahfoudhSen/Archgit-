@@ -58,7 +58,7 @@ export const SUPPORT_KINDS: Kind[] = [
     type: "utility",
     description: "Written guides for the project: the README, how to contribute, licence and release notes.",
     match: (p) =>
-      /(^|\/)docs?\//i.test(p) ||
+      (/(^|\/)docs?\//i.test(p) && !/\.(py|ts|tsx|js|jsx|mjs|cjs|go|rs|rb|java|kt|php|cs|vue|svelte)$/i.test(p)) ||
       /\.(md|mdx|rst|adoc|txt)$/i.test(p) ||
       /^(LICEN[CS]E|COPYING|AUTHORS|NOTICE|CHANGELOG|CODEOWNERS)(\.[a-z]+)?$/i.test(base(p)),
   },

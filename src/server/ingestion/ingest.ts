@@ -18,7 +18,7 @@ import {
 import { readmePathIn } from "@/server/architecture/ai-map";
 import { filesForMap, planRead } from "@/server/architecture/read-code";
 import { checkoutBytes } from "./checkout-size";
-import { listedFiles } from "./filters";
+import { hiddenSecretCount, listedFiles } from "./filters";
 import { type PlannedFile, planIngestion } from "./plan";
 
 export type IngestionResult =
@@ -43,6 +43,8 @@ export type IngestionResult =
         repoBytes: number;
         /** Every listable file in the repository, for the file tree beside the map. */
         allPaths: string[];
+        /** Secret files left out of allPaths. */
+        hiddenFiles: number;
       };
     }
   | { ok: false; error: string };
@@ -197,6 +199,7 @@ export async function ingestRepository(input: {
         languages: languages.slice(0, 6).map((l) => l.language),
         repoBytes,
         allPaths: listedFiles(tree.tree),
+        hiddenFiles: hiddenSecretCount(tree.tree),
       },
     };
   } catch (error) {
