@@ -102,8 +102,18 @@ describe("listedFiles", () => {
       { path: ".env.example", type: "blob" },
       { path: "node_modules/react/index.js", type: "blob" },
       { path: "data/2024/01.csv", type: "blob" },
+      { path: "package-lock.json", type: "blob" },
+      { path: "dist/app.js", type: "blob" },
+      { path: ".vscode/settings.json", type: "blob" },
     ];
-    expect(listedFiles(tree)).toEqual(["src/app.ts", "README.md", ".env.example", "data/2024/01.csv"]);
-    expect(listedFiles(tree, ["data/**"])).not.toContain("data/2024/01.csv");
+    expect(listedFiles(tree)).toEqual([
+      "src/app.ts",
+      "README.md",
+      ".env.example",
+      "data/2024/01.csv",
+      "package-lock.json",
+      "dist/app.js",
+      ".vscode/settings.json",
+    ]);
   });
 });

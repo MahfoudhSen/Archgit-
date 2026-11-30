@@ -196,7 +196,7 @@ export async function ingestRepository(input: {
         frameworks,
         languages: languages.slice(0, 6).map((l) => l.language),
         repoBytes,
-        allPaths: listedFiles(tree.tree, project.ignore_patterns),
+        allPaths: listedFiles(tree.tree),
       },
     };
   } catch (error) {
