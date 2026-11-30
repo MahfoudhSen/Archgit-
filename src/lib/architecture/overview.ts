@@ -1,3 +1,4 @@
+import { supportFolder } from "./all-files";
 import { humanize } from "./humanize";
 import { type Architecture, type ArchitectureEdge, type ArchitectureNode, edgeText, LAYERS, type LayerId, type Relationship } from "./types";
 
@@ -93,11 +94,6 @@ export function codeRoot(node: ArchitectureNode): string | null {
  */
 export function sectionsFor(architecture: Architecture): Section[] {
   const inside = architecture.nodes.filter((n) => n.layer !== "external" && !n.support);
-  // Tests, docs, config and other supporting files sit together, after the app.
-  const supporting = architecture.nodes.filter((n) => n.support).map((n) => n.id);
-  const projectFiles: Section[] = supporting.length
-    ? [{ id: "support", title: "Project files", folder: null, tone: "slate", nodeIds: supporting }]
-    : [];
   const sectionOf = new Map<string, { key: string; title: string; folder: string | null; layer?: LayerId }>();
 
   const projects = new Set(inside.flatMap((n) => (n.project ? [n.project] : [])));
@@ -199,7 +195,20 @@ export function sectionsFor(architecture: Architecture): Section[] {
     usedTones.add(tone);
     return { ...section, tone };
   });
-  return [...appSections, ...projectFiles];
+  // Tests, docs, config and other supporting files join the app folder they
+  // live in; the ones at the top of the repository sit together at the end.
+  const loose: string[] = [];
+  for (const node of architecture.nodes) {
+    if (!node.support) continue;
+    const folder = supportFolder(node);
+    const home = folder
+      ? appSections.find((s) => s.folder === `${folder}/`) ?? appSections.find((s) => s.folder && `${folder}/`.startsWith(s.folder))
+      : undefined;
+    if (home) home.nodeIds.push(node.id);
+    else loose.push(node.id);
+  }
+  if (loose.length) appSections.push({ id: "support", title: "Project files", folder: null, tone: "slate", nodeIds: loose });
+  return appSections;
 }
 
 const STRENGTH: Relationship[] = ["calls", "queries", "authenticates", "integrates", "renders", "uses", "defines", "shares-data", "imports"];
@@ -231,7 +240,8 @@ export function buildOverview(
     degree.set(edge.source, (degree.get(edge.source) ?? 0) + 1);
     degree.set(edge.target, (degree.get(edge.target) ?? 0) + 1);
   }
-  const score = (id: string) => importance(byId.get(id)!, degree.get(id) ?? 0);
+  // Supporting boxes (tests, docs, config) come after the app's own parts.
+  const score = (id: string) => importance(byId.get(id)!, degree.get(id) ?? 0) - (byId.get(id)!.support ? 1000 : 0);
 
   // In a focused section, the parts it connects to stay for context.
   let included: Set<string> | null = null;

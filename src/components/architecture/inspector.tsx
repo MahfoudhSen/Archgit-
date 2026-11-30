@@ -9,11 +9,18 @@ import {
   NODE_TYPE_LABELS,
   edgeText,
 } from "@/lib/architecture/types";
+import { supportFolder } from "@/lib/architecture/all-files";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LAYER_COLORS, NODE_ICONS } from "./arch-node";
 
 const FILES_SHOWN = 12;
+
+/** Where a supporting box's files live: "frontend/", or the top of the repository. */
+function whereSupport(node: ArchitectureNode): string {
+  const folder = supportFolder(node);
+  return folder ? `${folder}/` : "top of the repository";
+}
 
 /** Side panel for the selected component (spec 21): purpose, files, connections, concepts. */
 export function Inspector({
@@ -59,7 +66,7 @@ export function Inspector({
           <h2 className="text-base leading-6 font-semibold">{node.name}</h2>
           <p className="text-muted-foreground text-xs">
             {node.group ? `${node.group} · ` : ""}
-            {NODE_TYPE_LABELS[node.type]} · {layer?.name}
+            {node.support ? `Project files · ${whereSupport(node)}` : `${NODE_TYPE_LABELS[node.type]} · ${layer?.name}`}
           </p>
         </div>
         <Button variant="ghost" size="icon" className="-mt-1 -mr-2 size-8" onClick={onClose} aria-label="Close details">
