@@ -9,7 +9,7 @@ import { type Architecture, type ArchitectureEdge, type ArchitectureNode, edgeTe
  * the section, so a large codebase becomes a few sections instead of a web.
  */
 
-export type SectionTone = "blue" | "teal" | "mint" | "amber" | "rose" | "indigo";
+export type SectionTone = "blue" | "teal" | "mint" | "amber" | "rose" | "indigo" | "slate";
 
 export type Section = {
   id: string;
@@ -92,7 +92,12 @@ export function codeRoot(node: ArchitectureNode): string | null {
  * stay outside every section, like GitDiagram's external actors.
  */
 export function sectionsFor(architecture: Architecture): Section[] {
-  const inside = architecture.nodes.filter((n) => n.layer !== "external");
+  const inside = architecture.nodes.filter((n) => n.layer !== "external" && !n.support);
+  // Tests, docs, config and other supporting files sit together, after the app.
+  const supporting = architecture.nodes.filter((n) => n.support).map((n) => n.id);
+  const projectFiles: Section[] = supporting.length
+    ? [{ id: "support", title: "Project files", folder: null, tone: "slate", nodeIds: supporting }]
+    : [];
   const sectionOf = new Map<string, { key: string; title: string; folder: string | null; layer?: LayerId }>();
 
   const projects = new Set(inside.flatMap((n) => (n.project ? [n.project] : [])));
@@ -184,7 +189,7 @@ export function sectionsFor(architecture: Architecture): Section[] {
   });
   ordered.sort((a, b) => a.rank - b.rank || b.nodeIds.length - a.nodeIds.length || a.title.localeCompare(b.title));
   const usedTones = new Set<SectionTone>();
-  return ordered.map(({ rank: _rank, ...section }, index) => {
+  const appSections = ordered.map(({ rank: _rank, ...section }, index) => {
     // A section's colour says what it mostly is; repeats get the next free colour.
     const counts = new Map<LayerId, number>();
     for (const id of section.nodeIds) counts.set(byId.get(id)!.layer, (counts.get(byId.get(id)!.layer) ?? 0) + 1);
@@ -194,6 +199,7 @@ export function sectionsFor(architecture: Architecture): Section[] {
     usedTones.add(tone);
     return { ...section, tone };
   });
+  return [...appSections, ...projectFiles];
 }
 
 const STRENGTH: Relationship[] = ["calls", "queries", "authenticates", "integrates", "renders", "uses", "defines", "shares-data", "imports"];
@@ -269,7 +275,9 @@ export function buildOverview(
   }
 
   // The few most connected parts stand out.
-  const parts = nodes.filter((n): n is Extract<OverviewNode, { kind: "part" }> => n.kind === "part" && n.node.layer !== "external");
+  const parts = nodes.filter(
+    (n): n is Extract<OverviewNode, { kind: "part" }> => n.kind === "part" && n.node.layer !== "external" && !n.node.support,
+  );
   const keyIds = new Set(
     [...parts]
       .sort((a, b) => score(b.id) - score(a.id))

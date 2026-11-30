@@ -63,6 +63,7 @@ export const TONE_COLORS: Record<SectionTone, string> = {
   mint: "var(--layer-data)",
   amber: "var(--layer-external)",
   rose: "var(--tone-rose)",
+  slate: "var(--muted-foreground)",
 };
 
 /** Data stores are drawn as cylinders, like on a whiteboard. */
