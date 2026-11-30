@@ -33,6 +33,25 @@ function buildTree(paths: string[]): Dir {
   return root;
 }
 
+/** Folders whose files all belong to one part of the map, like on the homepage. */
+function folderParts(root: Dir, partOf: ReadonlyMap<string, string>): Map<string, string> {
+  const out = new Map<string, string>();
+  const walk = (dir: Dir): string | null | undefined => {
+    // undefined: no files yet; null: files from several parts (or none on the map).
+    let part: string | null | undefined;
+    const meet = (next: string | null | undefined) => {
+      if (next === undefined) return;
+      part = part === undefined ? next : part === next ? part : null;
+    };
+    for (const child of dir.dirs.values()) meet(walk(child));
+    for (const file of dir.files) meet(partOf.get(file) ?? null);
+    if (dir.path && part) out.set(dir.path, part);
+    return part;
+  };
+  walk(root);
+  return out;
+}
+
 type Row = { kind: "dir"; dir: Dir; depth: number } | { kind: "file"; path: string; depth: number };
 
 /** The visible rows: folders first, then files, skipping the inside of closed folders. */
@@ -85,6 +104,7 @@ export const FileTree = memo(function FileTree({ paths, partOf, activePart, onPo
   const tree = useMemo(() => buildTree(shown), [shown]);
   // While filtering, every matching folder stays open.
   const rows = useMemo(() => flatten(tree, query ? new Set() : closed), [tree, closed, query]);
+  const wholeFolders = useMemo(() => folderParts(buildTree(paths), partOf), [paths, partOf]);
   const mapped = useMemo(() => paths.filter((p) => partOf.has(p)).length, [paths, partOf]);
 
   // When a part is chosen on the map, bring its first file into view.
@@ -174,13 +194,20 @@ export const FileTree = memo(function FileTree({ paths, partOf, activePart, onPo
             const open = query ? true : !closed.has(row.dir.path);
             const Chevron = open ? ChevronDown : ChevronRight;
             const Icon = open ? FolderOpen : Folder;
+            const folderPart = wholeFolders.get(row.dir.path);
             return (
               <li key={`d:${row.dir.path}`}>
                 <button
                   type="button"
+                  data-file
+                  data-part={folderPart}
                   onClick={() => toggle(row.dir.path)}
                   aria-expanded={open}
-                  className="hover:bg-accent/60 flex w-full items-center gap-1 pr-3 text-left"
+                  title={row.dir.path}
+                  className={cn(
+                    "hover:bg-accent/60 flex w-full items-center gap-1 pr-3 text-left",
+                    folderPart !== undefined && folderPart === activePart && "bg-primary/15 text-foreground",
+                  )}
                   style={indent}
                 >
                   <Chevron className="text-muted-foreground size-3 shrink-0" aria-hidden />
