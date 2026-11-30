@@ -42,6 +42,8 @@ export type ResolverInput = {
   tsconfigs: Map<string, string>;
   /** go.mod contents by path. */
   goMods: Map<string, string>;
+  /** package.json contents by path, so imports of the repository's own packages ("@acme/ui") resolve. */
+  packageJsons?: Map<string, string>;
 };
 
 function dirname(path: string): string {
@@ -116,6 +118,34 @@ export function createResolver(input: ResolverInput) {
     if (name) goModules.push({ dir: dirname(path), module: name });
   }
 
+  // The repository's own packages (a monorepo's workspaces), by name.
+  const workspaces = new Map<string, { dir: string; entries: string[] }>();
+  for (const [path, text] of input.packageJsons ?? []) {
+    const json = parseLooseJson(text) as { name?: unknown; main?: unknown; module?: unknown; types?: unknown; source?: unknown } | null;
+    if (!json || typeof json.name !== "string" || !json.name) continue;
+    const dir = dirname(path);
+    const entries = [json.source, json.module, json.main, json.types]
+      .filter((entry): entry is string => typeof entry === "string")
+      .map((entry) => join(dir, entry.replace(/\.d\.ts$/, "").replace(/\.(m|c)?js$/, "")));
+    if (!workspaces.has(json.name)) workspaces.set(json.name, { dir, entries });
+  }
+
+  function resolveWorkspace(specifier: string): string | null {
+    const name = packageName(specifier);
+    const workspace = workspaces.get(name);
+    if (!workspace) return null;
+    const rest = specifier.slice(name.length).replace(/^\//, "");
+    const { dir, entries } = workspace;
+    if (!rest) {
+      for (const entry of [...entries, join(dir, "src/index"), join(dir, "index")]) {
+        const hit = tryJs(entry) ?? tryJs(entry.replace(/^(.*\/)?dist\//, "$1src/"));
+        if (hit) return hit;
+      }
+      return null;
+    }
+    return tryJs(join(dir, "src", rest)) ?? tryJs(join(dir, rest)) ?? tryJs(join(dir, rest.replace(/^dist\//, "src/")));
+  }
+
   function tryJs(base: string): string | null {
     for (const suffix of JS_RESOLVE_SUFFIXES) {
       const candidate = base + suffix;
@@ -151,6 +181,8 @@ export function createResolver(input: ResolverInput) {
       const hit = tryJs(join("src", alias[1]!)) ?? tryJs(join(alias[1]!));
       return hit ? { kind: "internal", paths: [hit] } : { kind: "none" };
     }
+    const own = resolveWorkspace(specifier);
+    if (own) return { kind: "internal", paths: [own] };
     const name = packageName(specifier.replace(/^node:/, ""));
     if (specifier.startsWith("node:") || NODE_BUILTINS.has(name)) return { kind: "none" };
     return { kind: "external", name };
