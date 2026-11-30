@@ -5,6 +5,7 @@ import { CircleCheck, Download, FilePlus2, Trash2, UploadCloud } from "lucide-re
 import ReactMarkdown from "react-markdown";
 
 import { createNote, deleteNote, saveNote, type Note } from "@/app/(app)/projects/[id]/learning/actions";
+import { needsReconnect, ReconnectGitHubButton } from "@/components/project/github-problem";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NOTES_FOLDER, notePath } from "@/lib/notes/file-name";
@@ -166,6 +167,20 @@ export function NotesWorkspace({ projectId, initialNotes, initialNoteId, repo, b
     }
   };
 
+  // Back from reconnecting GitHub: push the note that was waiting.
+  const resumed = useRef(false);
+  useEffect(() => {
+    if (resumed.current || !active) return;
+    const noteId = active.id;
+    const timer = setTimeout(() => {
+      resumed.current = true;
+      if (takePendingPush(projectId) === noteId) void pushToGitHub();
+    }, 0);
+    return () => clearTimeout(timer);
+    // Only once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active?.id]);
+
   const canPush = Boolean(repo && branch && !isExternal);
   const hasUnpushed = active ? active.content !== active.pushed_content : false;
   const saveLabel = { saved: "Saved", saving: "Saving", unsaved: "Saving soon", failed: "Not saved" }[save];
@@ -315,6 +330,13 @@ export function NotesWorkspace({ projectId, initialNotes, initialNoteId, repo, b
               ) : push.kind === "failed" ? (
                 <span className="text-destructive" role="alert">
                   {push.message}
+                  {needsReconnect(push.message) && active ? (
+                    // GitHub stopped accepting the saved access: sign in with GitHub again,
+                    // then come back here and push this note automatically.
+                    <span className="mt-2 block" onClickCapture={() => rememberPendingPush(projectId, active.id)}>
+                      <ReconnectGitHubButton next={typeof window === "undefined" ? `/projects/${projectId}` : window.location.pathname + window.location.search} />
+                    </span>
+                  ) : null}
                 </span>
               ) : (
                 <>
@@ -349,4 +371,29 @@ export function NotesWorkspace({ projectId, initialNotes, initialNoteId, repo, b
       )}
     </div>
   );
+}
+
+const PENDING_PUSH = "archgit:push-after-reconnect";
+
+/** Remembers which note to push once GitHub is reconnected (this tab only). */
+function rememberPendingPush(projectId: string, noteId: string) {
+  try {
+    sessionStorage.setItem(PENDING_PUSH, JSON.stringify({ projectId, noteId, at: Date.now() }));
+  } catch {
+    // Without storage, the person just presses Push again.
+  }
+}
+
+/** The note waiting to be pushed for this project, if it was asked for in the last 10 minutes. */
+function takePendingPush(projectId: string): string | null {
+  try {
+    const raw = sessionStorage.getItem(PENDING_PUSH);
+    if (!raw) return null;
+    sessionStorage.removeItem(PENDING_PUSH);
+    const pending = JSON.parse(raw) as { projectId?: string; noteId?: string; at?: number };
+    if (pending.projectId !== projectId || !pending.noteId || !pending.at || Date.now() - pending.at > 10 * 60 * 1000) return null;
+    return pending.noteId;
+  } catch {
+    return null;
+  }
 }
