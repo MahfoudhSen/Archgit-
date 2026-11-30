@@ -90,3 +90,20 @@ describe("normalizePattern", () => {
     expect(normalizePattern("/scripts/")).toEqual(["scripts/**"]);
   });
 });
+
+describe("listedFiles", () => {
+  it("lists every file except secrets and ignored folders", async () => {
+    const { listedFiles } = await import("./filters");
+    const tree = [
+      { path: "src", type: "tree" },
+      { path: "src/app.ts", type: "blob" },
+      { path: "README.md", type: "blob" },
+      { path: ".env", type: "blob" },
+      { path: ".env.example", type: "blob" },
+      { path: "node_modules/react/index.js", type: "blob" },
+      { path: "data/2024/01.csv", type: "blob" },
+    ];
+    expect(listedFiles(tree)).toEqual(["src/app.ts", "README.md", ".env.example", "data/2024/01.csv"]);
+    expect(listedFiles(tree, ["data/**"])).not.toContain("data/2024/01.csv");
+  });
+});

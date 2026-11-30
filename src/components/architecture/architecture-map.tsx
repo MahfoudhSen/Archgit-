@@ -17,7 +17,7 @@ import {
   ReactFlowProvider,
   useReactFlow,
 } from "@xyflow/react";
-import { ArrowLeft, Maximize, Minimize } from "lucide-react";
+import { ArrowLeft, FolderTree, Maximize, Minimize } from "lucide-react";
 
 import { gsap, MOTION_OK, useGSAP } from "@/components/motion/gsap";
 import { focusedNode } from "@/lib/architecture/edge-visibility";
@@ -37,6 +37,7 @@ import {
   SectionNode,
   TONE_COLORS,
 } from "./arch-node";
+import { FileTree } from "./file-tree";
 import { HistoryBar, HistoryButtons, type HistoryTarget, useMapHistory } from "./history-bar";
 import { Inspector } from "./inspector";
 import { midpoint, RouteEdge, type RouteFlowEdge } from "./route-edge";
@@ -372,6 +373,62 @@ function MapCanvas({ projectId, architecture, fileUrlBase, history: historyTarge
     { scope, dependencies: [ready, restored] },
   );
 
+  // The file tree beside the map: every file in the repository, each linked to its part.
+  const repoFiles = useMemo(
+    () => architecture.repoFiles ?? [...new Set(architecture.nodes.flatMap((n) => n.files))].sort(),
+    [architecture],
+  );
+  const partOf = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const node of architecture.nodes) for (const file of node.files) if (!map.has(file)) map.set(file, node.id);
+    return map;
+  }, [architecture]);
+  /** Where a part sits in the overview: its own box, or the "+N more" box it's folded into. */
+  const shownAs = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const node of overview.nodes) {
+      if (node.kind === "part") map.set(node.id, node.id);
+      else for (const member of node.members) map.set(member.id, node.id);
+    }
+    return map;
+  }, [overview.nodes]);
+  const [centerOn, setCenterOn] = useState<string | null>(null);
+  const pointFromTree = useCallback((partId: string | null) => setHoveredId(partId ? (shownAs.get(partId) ?? null) : null), [shownAs]);
+  const openFromTree = useCallback(
+    (partId: string) => {
+      // A part folded into "+N more" opens its section first.
+      const shown = shownAs.get(partId);
+      if (shown?.startsWith("more:")) setOpenSections((current) => new Set(current).add(shown.slice("more:".length)));
+      setSelectedId(partId);
+      setHoveredId(null);
+      setCenterOn(partId);
+    },
+    [shownAs],
+  );
+  // Bring a part opened from the file tree into view once it has a place on the map.
+  useEffect(() => {
+    if (!centerOn) return;
+    const box = layout.boxes.get(centerOn);
+    if (!box) return;
+    const frame = requestAnimationFrame(() => {
+      void fitBounds(box, { padding: 1.2, duration: 500 });
+      setCenterOn(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [centerOn, layout, fitBounds]);
+  const [showFiles, setShowFiles] = useState(true);
+  const fileTree = (
+    <FileTree
+      paths={repoFiles}
+      partOf={partOf}
+      activePart={hoveredId && !hoveredId.startsWith("more:") ? hoveredId : selectedId}
+      onPoint={pointFromTree}
+      onOpen={openFromTree}
+      partial={!architecture.repoFiles}
+      className="h-full"
+    />
+  );
+
   const selected = selectedId ? architecture.nodes.find((n) => n.id === selectedId) : undefined;
   const inspector = selected ? (
     <Inspector
@@ -392,7 +449,10 @@ function MapCanvas({ projectId, architecture, fileUrlBase, history: historyTarge
   const noConnections = overview.nodes.length > 1 && overview.edges.length === 0;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
+    <div className={cn("grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]", showFiles && "xl:grid-cols-[17rem_minmax(0,1fr)_20rem]")}>
+      {showFiles && !fullscreen ? (
+        <div className="order-last h-[420px] min-w-0 lg:col-span-2 xl:order-first xl:col-span-1 xl:h-[min(74vh,800px)] xl:self-start xl:mt-10">{fileTree}</div>
+      ) : null}
       <div className="min-w-0 space-y-3">
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Sections">
           {focused ? (
@@ -426,6 +486,16 @@ function MapCanvas({ projectId, architecture, fileUrlBase, history: historyTarge
               </button>
             );
           })}
+          <button
+            type="button"
+            aria-pressed={showFiles}
+            onClick={() => setShowFiles((v) => !v)}
+            className={cn("flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-colors", showFiles ? "bg-accent font-medium" : "hover:bg-accent")}
+            title={showFiles ? "Hide the file tree" : "Show the file tree"}
+          >
+            <FolderTree className="size-3.5" />
+            Files
+          </button>
           {history.state.status !== "ready" ? <HistoryButtons history={history} /> : null}
         </div>
         {!fullscreen && (history.state.status === "ready" || history.state.status === "error") ? (
@@ -534,6 +604,7 @@ function MapCanvas({ projectId, architecture, fileUrlBase, history: historyTarge
               <HistoryBar history={history} architecture={architecture} />
             </div>
           ) : null}
+          {fullscreen && showFiles ? <div className="absolute top-14 bottom-28 left-3 z-10 w-72 max-w-[calc(100vw-1.5rem)]">{fileTree}</div> : null}
           {fullscreen && inspector ? (
             <div className="absolute top-14 right-3 bottom-3 z-10 w-80 max-w-[calc(100vw-1.5rem)]">{inspector}</div>
           ) : null}
