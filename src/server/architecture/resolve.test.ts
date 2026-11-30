@@ -51,3 +51,18 @@ describe("createResolver", () => {
     });
   });
 });
+
+describe("workspace packages", () => {
+  const resolve = createResolver({
+    paths: ["packages/util/src/index.ts", "packages/util/src/json.ts", "frontend/src/app.ts"],
+    tsconfigs: new Map(),
+    goMods: new Map(),
+    packageJsons: new Map([["packages/util/package.json", JSON.stringify({ name: "@acme/util", main: "./dist/index.js" })]]),
+  });
+
+  it("resolves the repository's own packages to their files", () => {
+    expect(resolve("frontend/src/app.ts", "@acme/util")).toEqual({ kind: "internal", paths: ["packages/util/src/index.ts"] });
+    expect(resolve("frontend/src/app.ts", "@acme/util/json")).toEqual({ kind: "internal", paths: ["packages/util/src/json.ts"] });
+    expect(resolve("frontend/src/app.ts", "react")).toEqual({ kind: "external", name: "react" });
+  });
+});

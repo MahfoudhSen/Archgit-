@@ -24,6 +24,8 @@ export type RouteData = {
   hidden: boolean;
   /** How many connections this arrow stands for. */
   count: number;
+  /** A colour of its own while active, instead of the primary colour. */
+  tone?: string;
 };
 export type RouteFlowEdge = Edge<RouteData, "route">;
 
@@ -43,8 +45,8 @@ export function midpoint(points: Point[]): Point {
 
 export const RouteEdge = memo(function RouteEdge({ id, data, markerEnd }: EdgeProps<RouteFlowEdge>) {
   if (!data || data.points.length < 2) return null;
-  const { points, curve, label, labelAt, dashed, active, faded, hidden, count } = data;
-  const stroke = active ? "var(--primary)" : "color-mix(in oklch, var(--foreground) 48%, transparent)";
+  const { points, curve, label, labelAt, dashed, active, faded, hidden, count, tone } = data;
+  const stroke = active ? (tone ?? "var(--primary)") : "color-mix(in oklch, var(--foreground) 48%, transparent)";
   return (
     <>
       <BaseEdge

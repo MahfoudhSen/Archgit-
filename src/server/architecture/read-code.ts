@@ -14,7 +14,7 @@ import { extractTarGz, TarLimitError } from "./tar";
  * fetched one by one instead, so the repository can still be mapped.
  */
 
-const RESOLVER_CONFIG = /(^|\/)((tsconfig|jsconfig)(\.[\w-]+)?\.json|go\.mod)$/;
+const RESOLVER_CONFIG = /(^|\/)((tsconfig|jsconfig)(\.[\w-]+)?\.json|go\.mod|package\.json)$/;
 /** Shell scripts aren't analyzed for imports, but they show what runs what (a cron job running a script). */
 const SHELL = /\.(sh|bash)$/;
 

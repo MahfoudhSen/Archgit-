@@ -305,3 +305,22 @@ describe("fileLinks", () => {
     expect(links).not.toContainEqual(expect.stringContaining("vitest"));
   });
 });
+
+describe("fileLinks for Python", () => {
+  it("links 'from package import module' to the module's own file", () => {
+    const a = build(
+      {
+        "backend/app/api/main.py": "from app.api.routes import items, users\n",
+        "backend/app/api/routes/__init__.py": "",
+        "backend/app/api/routes/items.py": "from app.models import Item\n",
+        "backend/app/api/routes/users.py": "x = 1\n",
+        "backend/app/models.py": "class Item: pass\n",
+      },
+      fw("FastAPI"),
+    );
+    const links = (a.fileLinks ?? []).map(([from, to]) => `${a.repoFiles![from]} -> ${a.repoFiles![to]}`);
+    expect(links).toContain("backend/app/api/main.py -> backend/app/api/routes/items.py");
+    expect(links).toContain("backend/app/api/main.py -> backend/app/api/routes/users.py");
+    expect(links).toContain("backend/app/api/routes/items.py -> backend/app/models.py");
+  });
+});
