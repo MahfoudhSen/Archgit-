@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { Brand } from "@/components/brand";
 import { ArchitecturePreview } from "@/components/marketing/architecture-preview";
+import { BeforeAfter } from "@/components/marketing/before-after";
 import { HeroVideo } from "@/components/marketing/hero-video";
 import { SiteFooter } from "@/components/marketing/site-footer";
 import { Reveal } from "@/components/motion/reveal";
@@ -79,6 +80,19 @@ export default function LandingPage() {
           </p>
         </div>
         <HeroVideo />
+      </section>
+
+      <section aria-labelledby="before-after" className="mx-auto w-full max-w-6xl space-y-8 px-4 pb-24 sm:px-8">
+        <div className="mx-auto max-w-2xl space-y-3 text-center">
+          <h2 id="before-after" className="text-3xl font-semibold tracking-tight text-balance">
+            Same code, two ways to read it.
+          </h2>
+          <p className="text-muted-foreground text-pretty">
+            This is full-stack-fastapi-template. On GitHub it&apos;s 252 files in 49 folders. ArchGit reads the same code
+            and draws the parts that matter and how they connect. Point at a folder to find it on the map.
+          </p>
+        </div>
+        <BeforeAfter />
       </section>
 
       <section id="how-it-works" className="mx-auto w-full max-w-6xl px-4 pb-24 sm:px-8">
