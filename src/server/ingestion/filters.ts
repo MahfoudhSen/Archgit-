@@ -169,6 +169,14 @@ export function listedFiles(tree: { path: string; type: string }[]): string[] {
     .map((entry) => entry.path);
 }
 
+/** How many secret files (.env and the like) the file list leaves out. */
+export function hiddenSecretCount(tree: { path: string; type: string }[]): number {
+  const isSecret = picomatch(SECRET_PATTERNS, matchOptions);
+  const isAllowedExample = picomatch(SECRET_ALLOWLIST, matchOptions);
+  const isDependency = picomatch(DEPENDENCY_FOLDERS, matchOptions);
+  return tree.filter((entry) => entry.type === "blob" && isSecret(entry.path) && !isAllowedExample(entry.path) && !isDependency(entry.path)).length;
+}
+
 export function createFileFilter(customPatterns: string[] = []) {
   const isSecret = picomatch(SECRET_PATTERNS, matchOptions);
   const isAllowedExample = picomatch(SECRET_ALLOWLIST, matchOptions);

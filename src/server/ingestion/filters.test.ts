@@ -117,3 +117,17 @@ describe("listedFiles", () => {
     ]);
   });
 });
+
+describe("hiddenSecretCount", () => {
+  it("counts the secret files left out of the list, but not examples or dependencies", async () => {
+    const { hiddenSecretCount } = await import("./filters");
+    const tree = [
+      { path: ".env", type: "blob" },
+      { path: "backend/.env.local", type: "blob" },
+      { path: ".env.example", type: "blob" },
+      { path: "node_modules/x/.env", type: "blob" },
+      { path: "src/app.ts", type: "blob" },
+    ];
+    expect(hiddenSecretCount(tree)).toBe(2);
+  });
+});

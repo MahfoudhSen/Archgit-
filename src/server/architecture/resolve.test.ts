@@ -66,3 +66,24 @@ describe("workspace packages", () => {
     expect(resolve("frontend/src/app.ts", "react")).toEqual({ kind: "external", name: "react" });
   });
 });
+
+describe("aliases spread over several tsconfigs", () => {
+  const resolve = createResolver({
+    paths: ["frontend/src/lib/utils.ts", "frontend/src/routes/login.tsx", "frontend/src/types/icons.d.ts", "web/src/app.ts"],
+    tsconfigs: new Map([
+      ["frontend/tsconfig.build.json", '{ "extends": "./tsconfig.json" }'],
+      ["frontend/tsconfig.json", '{ "compilerOptions": { /* Bundler mode */ "paths": { "@/*": ["./src/*"] } } }'],
+    ]),
+    goMods: new Map(),
+  });
+
+  it("uses whichever tsconfig in the folder sets the paths", () => {
+    expect(resolve("frontend/src/routes/login.tsx", "@/lib/utils")).toEqual({ kind: "internal", paths: ["frontend/src/lib/utils.ts"] });
+  });
+  it("resolves type-only files", () => {
+    expect(resolve("frontend/src/routes/login.tsx", "../types/icons")).toEqual({ kind: "internal", paths: ["frontend/src/types/icons.d.ts"] });
+  });
+  it("finds @/ in the file's own app when no tsconfig says where it points", () => {
+    expect(resolve("web/src/app.ts", "@/app")).toEqual({ kind: "internal", paths: ["web/src/app.ts"] });
+  });
+});
