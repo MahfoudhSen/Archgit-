@@ -57,22 +57,30 @@ describe("placeEveryFile", () => {
   });
 
   it("gathers supporting files by kind", () => {
-    expect(owner("backend/tests/test_users.py")).toBe("files:tests");
-    expect(owner("frontend/src/components/Button.test.tsx")).toBe("files:tests");
+    expect(owner("backend/tests/test_users.py")).toBe("files:tests@backend");
+    expect(owner("frontend/src/components/Button.test.tsx")).toBe("files:tests@frontend");
     expect(owner(".github/workflows/ci.yml")).toBe("files:ci");
     expect(owner("README.md")).toBe("files:docs");
     expect(owner("docs/setup.md")).toBe("files:docs");
     expect(owner("compose.yml")).toBe("files:deploy");
     expect(owner("Dockerfile")).toBe("files:deploy");
     expect(owner("scripts/seed.sh")).toBe("files:deploy");
-    expect(owner("frontend/public/logo.svg")).toBe("files:assets");
+    expect(owner("frontend/public/logo.svg")).toBe("files:assets@frontend");
     expect(owner("data/users.csv")).toBe("files:data");
-    expect(owner("frontend/static/languages/english.json")).toBe("files:content");
-    expect(owner("frontend/storybook/stories/Button.stories.tsx")).toBe("files:tests");
-    expect(owner("frontend/src/styles/theme.scss")).toBe("files:styles");
+    expect(owner("frontend/static/languages/english.json")).toBe("files:content@frontend");
+    expect(owner("frontend/storybook/stories/Button.stories.tsx")).toBe("files:tests@frontend");
+    expect(owner("frontend/src/styles/theme.scss")).toBe("files:styles@frontend");
     expect(owner("package.json")).toBe("files:config");
     expect(owner("package-lock.json")).toBe("files:config");
     expect(owner(".vscode/settings.json")).toBe("files:config");
+  });
+
+  it("keeps each box to one app folder, so a file leads to its own folder", () => {
+    for (const node of after.nodes.filter((n) => n.support)) {
+      const folders = new Set(node.files.map((f) => (f.includes("/") && !f.startsWith(".") ? f.split("/")[0] : "")));
+      const own = node.id.includes("@") ? node.id.split("@")[1] : "";
+      if (own) expect([...folders]).toEqual([own]);
+    }
     expect(after.nodes.filter((n) => n.support).every((n) => n.support && n.fileCount === n.files.length)).toBe(true);
   });
 
