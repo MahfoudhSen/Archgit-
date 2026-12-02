@@ -6,7 +6,7 @@ import { PageContainer, PageHeader } from "@/components/app/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { formatUsd } from "@/lib/ai-pricing";
 import { timeAgo } from "@/lib/format";
-import { getUsageSummary, isAdmin } from "@/server/admin/usage";
+import { adminEmails, getUsageSummary, isAdmin } from "@/server/admin/usage";
 import { serverEnv } from "@/server/env";
 import { requireViewer } from "@/server/session";
 
@@ -37,6 +37,7 @@ export default async function AdminPage() {
     // so setting up ADMIN_EMAILS can be checked without guessing. The usage
     // numbers themselves stay hidden.
     const configured = Boolean(serverEnv().ADMIN_EMAILS?.trim());
+    const listed = adminEmails(serverEnv().ADMIN_EMAILS).length;
     return (
       <PageContainer>
         <PageHeader title="Usage" description="This page is only for the site owner." />
@@ -47,8 +48,10 @@ export default async function AdminPage() {
             </p>
             {configured ? (
               <p className="text-muted-foreground">
-                That email isn&rsquo;t in the owner list. If this is your site, add exactly this email to ADMIN_EMAILS in
-                Vercel (Settings, Environment Variables, for Production), then redeploy.
+                That email isn&rsquo;t in the owner list
+                {listed ? ` (it has ${listed} other email${listed === 1 ? "" : "s"})` : " (no email could be read from it)"}. If this is your
+                site, set ADMIN_EMAILS in Vercel (Settings, Environment Variables, for Production) to exactly this email, then
+                redeploy.
               </p>
             ) : (
               <p className="text-muted-foreground">
