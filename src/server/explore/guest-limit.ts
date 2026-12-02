@@ -26,7 +26,7 @@ export async function allowGuestAnalysis(ip: string): Promise<boolean> {
     const since = new Date(Date.now() - HOUR).toISOString();
     const [mine, everyone] = await Promise.all([
       admin.from("guest_map_requests").select("id", { count: "exact", head: true }).eq("visitor", visitor).gte("created_at", since),
-      admin.from("guest_map_requests").select("id", { count: "exact", head: true }).gte("created_at", since),
+      admin.from("guest_map_requests").select("id", { count: "exact", head: true }).gte("created_at", since).not("visitor", "like", `${QUESTION_PREFIX}%`),
     ]);
     if (mine.error || everyone.error) throw mine.error ?? everyone.error;
     if ((mine.count ?? 0) >= GUEST_LIMITS.perVisitorPerHour || (everyone.count ?? 0) >= GUEST_LIMITS.everyonePerHour) return false;
@@ -38,6 +38,37 @@ export async function allowGuestAnalysis(ip: string): Promise<boolean> {
   } catch (error) {
     console.error("Guest limit check fell back to this server's memory", error);
     return fallbackVisitor(visitor) && fallbackEveryone("all");
+  }
+}
+
+/**
+ * Questions answered with the site's own AI key cost money, so they're counted
+ * in the database across every server: per guest, per signed-in person, and
+ * for everyone together. Over the limit, people can still ask with their own key.
+ */
+export const QUESTION_LIMITS = { guestPerHour: 15, personPerHour: 40, everyonePerHour: 200 };
+const QUESTION_PREFIX = "q:";
+const fallbackQuestions = createRateLimiter(QUESTION_LIMITS.guestPerHour, HOUR);
+const fallbackAllQuestions = createRateLimiter(QUESTION_LIMITS.everyonePerHour, HOUR);
+
+export async function allowSiteQuestion(who: { userId: string } | { ip: string }): Promise<boolean> {
+  const key = `${QUESTION_PREFIX}${"userId" in who ? `u:${who.userId}` : visitorKey(who.ip)}`;
+  const perHour = "userId" in who ? QUESTION_LIMITS.personPerHour : QUESTION_LIMITS.guestPerHour;
+  try {
+    const admin = createAdminClient();
+    const since = new Date(Date.now() - HOUR).toISOString();
+    const [mine, everyone] = await Promise.all([
+      admin.from("guest_map_requests").select("id", { count: "exact", head: true }).eq("visitor", key).gte("created_at", since),
+      admin.from("guest_map_requests").select("id", { count: "exact", head: true }).like("visitor", `${QUESTION_PREFIX}%`).gte("created_at", since),
+    ]);
+    if (mine.error || everyone.error) throw mine.error ?? everyone.error;
+    if ((mine.count ?? 0) >= perHour || (everyone.count ?? 0) >= QUESTION_LIMITS.everyonePerHour) return false;
+    const { error } = await admin.from("guest_map_requests").insert({ visitor: key });
+    if (error) throw error;
+    return true;
+  } catch (error) {
+    console.error("Question limit check fell back to this server's memory", error);
+    return fallbackQuestions(key) && fallbackAllQuestions("all");
   }
 }
 
