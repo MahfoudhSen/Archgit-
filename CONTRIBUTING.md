@@ -63,4 +63,4 @@ and will get you removed from the project.
 ## License
 
 By contributing, you agree that your contributions are licensed under the
-[GNU AGPL v3.0](LICENSE), the same license as the project.
+[MIT License](LICENSE), the same license as the project.
