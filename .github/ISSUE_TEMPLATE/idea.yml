@@ -1,0 +1,15 @@
+name: Idea or improvement
+description: Suggest a feature, a language to support, or a better way to show something.
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like ArchGit to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it help?
+      description: The situation where you needed it.
