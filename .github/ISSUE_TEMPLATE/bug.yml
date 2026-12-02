@@ -1,0 +1,20 @@
+name: Bug report
+description: Something on the map or the site doesn't work as it should.
+labels: [bug]
+body:
+  - type: input
+    id: repo
+    attributes:
+      label: Repository
+      description: The repository you mapped, if it's public (like vercel/next.js).
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead. Screenshots help a lot.
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
