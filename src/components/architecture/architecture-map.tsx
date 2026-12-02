@@ -40,6 +40,7 @@ import {
 } from "./arch-node";
 import { FileTree } from "./file-tree";
 import { FolderMap, MapModeSwitch, type MapMode } from "./folder-map";
+import { SystemMap } from "./system-map";
 import { HistoryBar, HistoryButtons, type HistoryTarget, useMapHistory } from "./history-bar";
 import { Inspector } from "./inspector";
 import { midpoint, RouteEdge, type RouteFlowEdge } from "./route-edge";
@@ -63,12 +64,15 @@ type Props = {
 const MODE_KEY = "archgit:map-mode";
 
 export function ArchitectureMap(props: Props) {
-  const [mode, setMode] = useState<MapMode>("parts");
+  // The System view comes first: the architecture at a glance.
+  const [mode, setMode] = useState<MapMode>("system");
+  const [focus, setFocus] = useState<string[] | null>(null);
   // The page is drawn on the server first, so the remembered view applies once it's open.
   useEffect(() => {
     const timer = setTimeout(() => {
       try {
-        if (window.localStorage.getItem(MODE_KEY) === "folders") setMode("folders");
+        const saved = window.localStorage.getItem(MODE_KEY);
+        if (saved === "folders" || saved === "parts") setMode(saved);
       } catch {
         // Remembering the choice is only a convenience.
       }
@@ -77,15 +81,26 @@ export function ArchitectureMap(props: Props) {
   }, []);
   const choose = useCallback((next: MapMode) => {
     setMode(next);
+    setFocus(null);
     try {
       window.localStorage.setItem(MODE_KEY, next);
     } catch {
       // Remembering the choice is only a convenience.
     }
   }, []);
+  const openFiles = useCallback((files: string[]) => {
+    setFocus(files);
+    setMode("folders");
+  }, []);
   return (
     <ReactFlowProvider>
-      {mode === "folders" ? <FolderMap {...props} onMode={choose} /> : <MapCanvas {...props} mode={mode} onMode={choose} />}
+      {mode === "system" ? (
+        <SystemMap architecture={props.architecture} fileUrlBase={props.fileUrlBase} onMode={choose} onOpenFiles={openFiles} />
+      ) : mode === "folders" ? (
+        <FolderMap {...props} onMode={choose} focus={focus} key={focus?.join("|") ?? "folders"} />
+      ) : (
+        <MapCanvas {...props} mode={mode} onMode={choose} />
+      )}
     </ReactFlowProvider>
   );
 }
