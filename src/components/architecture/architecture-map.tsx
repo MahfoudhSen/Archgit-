@@ -497,9 +497,9 @@ function MapCanvas({
   const noConnections = overview.nodes.length > 1 && overview.edges.length === 0;
 
   return (
-    <div className={cn("grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]", showFiles && "xl:grid-cols-[17rem_minmax(0,1fr)_20rem]")}>
+    <div className={cn("relative grid grid-cols-1 gap-4", showFiles && "xl:grid-cols-[17rem_minmax(0,1fr)]")}>
       {showFiles && !fullscreen ? (
-        <div className="order-last h-[420px] min-w-0 lg:col-span-2 xl:order-first xl:col-span-1 xl:h-[min(74vh,800px)] xl:self-start xl:mt-10">{fileTree}</div>
+        <div className="order-last h-[420px] min-w-0 xl:order-first xl:h-[min(74vh,800px)] xl:self-start xl:mt-10">{fileTree}</div>
       ) : null}
       <div className="min-w-0 space-y-3">
         <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Sections">
@@ -664,38 +664,10 @@ function MapCanvas({
           ) : null}
         </div>
       </div>
-      <div className="lg:pt-10">
-        {selected ? (
-          <div className="lg:sticky lg:top-6 lg:h-[min(74vh,800px)]">{fullscreen ? null : inspector}</div>
-        ) : (
-          <Legend />
-        )}
-      </div>
-    </div>
-  );
-}
-
-function Legend() {
-  return (
-    <div className="bg-card space-y-3 rounded-xl border p-4 text-sm">
-      <p className="font-medium">Reading the map</p>
-      <ul className="text-muted-foreground space-y-2.5 text-xs leading-relaxed">
-        <li>
-          <span className="text-foreground font-medium">Sections</span> are the apps or areas of the codebase, each with
-          its own colour. Open one on its own with the button in its corner, or the chips above the map.
-        </li>
-        <li>
-          <span className="text-foreground font-medium">Boxes</span> are parts of the app, with the file or folder they
-          live in. Outlined boxes are the most connected parts. Dashed boxes are outside services, and rounded-top boxes
-          are databases. A &ldquo;more parts&rdquo; box opens the rest of its section.
-        </li>
-        <li>
-          <span className="text-foreground font-medium">Arrows</span> point from a part to what it uses, labelled with
-          how. Solid arrows are calls and requests; dashed ones are shared code or files. &ldquo;×3&rdquo; means three
-          connections.
-        </li>
-        <li>Point at a box to light up its connections. Click it for details and files; click empty space to clear.</li>
-      </ul>
+      {selected && !fullscreen ? (
+        // Over the map's right edge, so the map never resizes under the click.
+        <div className="lg:absolute lg:top-[5.75rem] lg:right-3 lg:z-20 lg:h-[min(66vh,700px)] lg:w-80">{inspector}</div>
+      ) : null}
     </div>
   );
 }
