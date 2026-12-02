@@ -50,7 +50,7 @@ import { RouteEdge, type RouteFlowEdge } from "./route-edge";
  * folders count the imports between them.
  */
 
-export type MapMode = "parts" | "folders";
+export type MapMode = "system" | "parts" | "folders";
 
 const USES = "var(--layer-frontend)";
 const USED_BY = "var(--layer-data)";
@@ -69,6 +69,7 @@ export function MapModeSwitch({ mode, onMode }: { mode: MapMode; onMode: (mode: 
     <div className="bg-muted/60 flex rounded-full border p-0.5" role="radiogroup" aria-label="Draw the map as">
       {(
         [
+          ["system", "System", "The architecture at a glance: app, API, backend and data"],
           ["parts", "Parts", "What the app is made of"],
           ["folders", "Folders", "Every folder and file, and which file uses which"],
         ] as const
@@ -249,9 +250,11 @@ type Props = {
   architecture: Architecture;
   fileUrlBase: string | null;
   onMode: (mode: MapMode) => void;
+  /** Files to show first, when opened from a box in the System view. */
+  focus?: string[] | null;
 };
 
-export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
+export function FolderMap({ architecture: given, fileUrlBase, onMode, focus }: Props) {
   const placed = useMemo(() => placeEveryFile(given), [given]);
   const graph = useMemo(() => buildFolderGraph(placed), [placed]);
   const tour = useMemo(() => requestTour(placed, graph), [placed, graph]);
@@ -263,7 +266,14 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
 
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
-  const [selectedFolder, setSelectedFolder] = useState<string | null>(null);
+  // Opened from a box in the System view: start on the folder holding most of its files.
+  const focusFolder = useMemo(() => {
+    if (!focus?.length) return null;
+    const counts = new Map<string, number>();
+    for (const file of focus) counts.set(folderIdOf(file), (counts.get(folderIdOf(file)) ?? 0) + 1);
+    return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  }, [focus]);
+  const [selectedFolder, setSelectedFolder] = useState<string | null>(focusFolder);
   const [hoverFile, setHoverFile] = useState<string | null>(null);
   const [hoverFolder, setHoverFolder] = useState<string | null>(null);
   const [showFiles, setShowFiles] = useState(true);
@@ -601,11 +611,16 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
   const firstLane = graph.sections.find((s) => s.folderIds.length || s.serviceIds.length);
   const firstBox = layout.sections.get(firstLane?.id ?? "");
   const opening = useCallback(() => {
+    const focused = focusFolder ? layout.folders.get(focusFolder) : undefined;
+    if (focused) {
+      void fitBounds(focused, { padding: 0.5, duration: 0 });
+      return;
+    }
     if (!small && firstBox) {
       const box = { x: firstBox.x, y: firstBox.y, width: Math.min(firstBox.width, narrow ? 330 : 1300), height: Math.min(firstBox.height, narrow ? 600 : 760) };
       void fitBounds(box, { padding: 0.02, duration: 0 });
     } else void fitView({ padding: 0.06, duration: 0 });
-  }, [small, firstBox, narrow, fitBounds, fitView]);
+  }, [small, firstBox, narrow, fitBounds, fitView, focusFolder, layout.folders]);
   const openedFor = useRef<string | null>(null);
   useEffect(() => {
     const key = `${fullscreen}:${narrow}`;
@@ -832,7 +847,7 @@ export function FolderMap({ architecture: given, fileUrlBase, onMode }: Props) {
   );
 }
 
-function TourCard({ steps, step, onStep }: { steps: TourStep[]; step: number; onStep: (step: number | null) => void }) {
+export function TourCard({ steps, step, onStep }: { steps: TourStep[]; step: number; onStep: (step: number | null) => void }) {
   const here = steps[step]!;
   const last = step === steps.length - 1;
   const where = here.key.startsWith(SERVICE_PREFIX) ? null : here.key;

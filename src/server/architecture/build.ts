@@ -369,6 +369,17 @@ function buildOneProject(input: BuildInput, root: string): Architecture {
       if (route.startsWith("/api/") && first) apiByRoute.set(first.toLowerCase(), group.key);
     }
   }
+  // Servers whose routes aren't file paths (FastAPI, Express): an API file named
+  // items.py or users.ts answers /api/…/items and /api/…/users.
+  const apiByName = new Map<string, string | null>();
+  for (const group of groups.values()) {
+    if (group.type !== "api") continue;
+    for (const file of group.files) {
+      const name = file.slice(file.lastIndexOf("/") + 1).replace(/\.[^.]+$/, "").replace(/[-_.](routes?|router|controller|api|views?)$/i, "").toLowerCase();
+      if (!name || /^(index|main|app|__init__|deps|utils?|router|routes)$/.test(name)) continue;
+      apiByName.set(name, apiByName.has(name) && apiByName.get(name) !== group.key ? null : group.key);
+    }
+  }
 
   const edgeWeights = new Map<string, { source: string; target: string; weight: number; symbols: Map<string, number> }>();
   const addEdge = (source: string, target: string, symbols: string[] = []) => {
@@ -402,7 +413,7 @@ function buildOneProject(input: BuildInput, root: string): Architecture {
         }
       } else if (resolution.kind === "external") {
         packagesUsed.add(resolution.name);
-        if (/^(@prisma\/client|drizzle-orm|prisma|typeorm|sequelize|knex|kysely)$/.test(resolution.name)) ormUsers.add(source);
+        if (/^(@prisma\/client|drizzle-orm|prisma|typeorm|sequelize|knex|kysely|sqlmodel|sqlalchemy|peewee|tortoise|databases)$/.test(resolution.name)) ormUsers.add(source);
         const service = externalForPackage(resolution.name);
         if (service) {
           externals.set(service.id, service);
@@ -411,10 +422,18 @@ function buildOneProject(input: BuildInput, root: string): Architecture {
       }
     }
     for (const call of apiCalls) {
-      const first = call.split("/").filter(Boolean)[1]?.toLowerCase();
-      const target = first ? apiByRoute.get(first) : undefined;
-      if (target) addEdge(source, target, [call]);
+      // "/api/v1/items/{id}" is about "items": skip "api" and version segments.
+      const segments = call.split("/").filter(Boolean).slice(1).filter((s) => !/^v\d+$/i.test(s)).map((s) => s.toLowerCase());
+      const first = segments[0];
+      const target = first ? (apiByRoute.get(first) ?? apiByName.get(first) ?? undefined) : undefined;
+      if (target && target !== source) addEdge(source, target, [call]);
     }
+  }
+
+  // Database drivers are often only listed as dependencies (psycopg for SQLModel).
+  for (const [path, text] of input.contents) {
+    if (!/(^|\/)(pyproject\.toml|requirements[\w.-]*\.txt|Pipfile)$/.test(path)) continue;
+    for (const match of text.matchAll(/^\s*"?([A-Za-z][\w.-]*)(?:\[[^\]]*\])?\s*(?:[<>=!~;,"]|$)/gm)) packagesUsed.add(match[1]!.toLowerCase());
   }
 
   // ORMs talk to a database we can usually name from the schema.

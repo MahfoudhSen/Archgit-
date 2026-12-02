@@ -51,7 +51,7 @@ const RULES: Rule[] = [
     "Authentication",
   ]),
   db("ext-postgres", "PostgreSQL", /^(pg|postgres|@neondatabase\/serverless|@vercel\/postgres|psycopg2?|psycopg2-binary|asyncpg|github\.com\/lib\/pq|github\.com\/jackc\/pgx.*|org\.postgresql\..*)$/, "Relational database that stores the app's data."),
-  db("ext-mysql", "MySQL", /^(mysql2?|pymysql|mysqldb|com\.mysql\..*|github\.com\/go-sql-driver\/mysql)$/, "Relational database that stores the app's data."),
+  db("ext-mysql", "MySQL", /^(mysql2?|pymysql|mysqldb|mysqlclient|com\.mysql\..*|github\.com\/go-sql-driver\/mysql)$/, "Relational database that stores the app's data."),
   db("ext-mongodb", "MongoDB", /^(mongodb|mongoose|pymongo|motor|org\.mongodb\..*|go\.mongodb\.org\/mongo-driver)$/, "Document database that stores the app's data.", [
     "NoSQL databases",
     "Data modeling",
@@ -101,7 +101,7 @@ export function databaseForOrm(hints: { prismaProvider?: string | null; packages
   if (provider === "mysql") return externalForPackage("mysql2");
   if (provider === "mongodb") return externalForPackage("mongodb");
   if (provider === "sqlite") return externalForPackage("sqlite3");
-  for (const name of ["pg", "postgres", "mysql2", "better-sqlite3", "@neondatabase/serverless"]) {
+  for (const name of ["pg", "postgres", "mysql2", "better-sqlite3", "@neondatabase/serverless", "psycopg", "psycopg2", "psycopg2-binary", "asyncpg", "pymysql", "mysqlclient", "pymongo", "motor"]) {
     if (hints.packages.has(name)) return externalForPackage(name);
   }
   return null;
