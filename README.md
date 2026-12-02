@@ -23,6 +23,10 @@ ArchGit reads a repository's code and draws how it fits together: the screens,
 the API routes, the backend services, the database and the outside services,
 with an arrow wherever one part really uses another.
 
+- **A real architecture diagram first.** The System view draws the person, web app,
+  API, backend services, database and outside services in columns, with every
+  arrow labelled by what happens ("sends requests", "reads & writes", "takes
+  payments"). Click a box to see its files.
 - **Works on any repository.** Paste a link, or swap `github` for `archgit` in the
   address bar: `github.com/vercel/next.js` → `archgit.com/vercel/next.js`.
   Public repos need no account; sign in with GitHub for private ones.
@@ -43,9 +47,9 @@ with an arrow wherever one part really uses another.
 ## How it works
 
 ```
-GitHub tarball ──► filters ──► import & route analysis ──► architecture JSON ──► React Flow map
- (one download)   (secrets,    (JS/TS, Python, Go, JVM;     (parts, files,         (Parts, Folders,
-                   ignores)     aliases, workspaces)         links, lanes)          file tree, tour)
+GitHub tarball ──► filters ──► import & route analysis ──► architecture JSON ──► the map
+ (one download)   (secrets,    (JS/TS, Python, Go, JVM;     (parts, files,         (System, Parts,
+                   ignores)     aliases, workspaces)         links, lanes)          Folders, tour)
 ```
 
 | Folder | What's in it |
