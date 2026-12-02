@@ -11,7 +11,7 @@ Change `github.com` to `archgit.com` in any repository link.
 [**Try it at archgit.com**](https://archgit.com) · [Map a famous repo](https://archgit.com/explore/fastapi/full-stack-fastapi-template) · [Report a bug](../../issues/new/choose)
 
 [![Tests](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
-[![License: AGPL v3](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 <img src="public/hero/archgit-tour-poster.jpg" alt="ArchGit drawing a repository as a map of its frontend, API, backend and database, with arrows between them" width="900">
 
@@ -123,9 +123,9 @@ paid for twice. Set a spending limit with your AI provider.
 
 ## License
 
-ArchGit is free software under the [GNU Affero General Public License v3.0](LICENSE).
-You can use, study, change and share it. If you run a changed version as a
-service, you must share your changes under the same license. "ArchGit" is this
-project's name; forks must use a different one.
+ArchGit is open source under the [MIT License](LICENSE). You can use, change
+and share it freely, as long as you keep the copyright notice. "ArchGit" and
+the ArchGit logo are this project's name and marks; please give forks a
+different name.
 
 Made by [Mahfoudh Senhoury](https://github.com/MahfoudhSen).
