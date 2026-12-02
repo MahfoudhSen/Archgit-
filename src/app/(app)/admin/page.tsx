@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
 import { Sparkles } from "lucide-react";
 
 import { PageContainer, PageHeader } from "@/components/app/page-header";
@@ -8,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { formatUsd } from "@/lib/ai-pricing";
 import { timeAgo } from "@/lib/format";
 import { getUsageSummary, isAdmin } from "@/server/admin/usage";
+import { serverEnv } from "@/server/env";
 import { requireViewer } from "@/server/session";
 
 export const metadata: Metadata = { title: "Usage", robots: { index: false, follow: false } };
@@ -32,8 +32,35 @@ const SERIES = [
 
 export default async function AdminPage() {
   const viewer = await requireViewer();
-  // Everyone else gets an ordinary "not found", so the page's existence isn't revealed.
-  if (!isAdmin(viewer.email)) notFound();
+  if (!isAdmin(viewer.email)) {
+    // Signed-in people who aren't the owner see why, with only their own email,
+    // so setting up ADMIN_EMAILS can be checked without guessing. The usage
+    // numbers themselves stay hidden.
+    const configured = Boolean(serverEnv().ADMIN_EMAILS?.trim());
+    return (
+      <PageContainer>
+        <PageHeader title="Usage" description="This page is only for the site owner." />
+        <Card className="max-w-xl">
+          <CardContent className="space-y-3 pt-6 text-sm">
+            <p>
+              You&rsquo;re signed in as <span className="font-mono font-medium">{viewer.email ?? "an account without an email"}</span>.
+            </p>
+            {configured ? (
+              <p className="text-muted-foreground">
+                That email isn&rsquo;t in the owner list. If this is your site, add exactly this email to ADMIN_EMAILS in
+                Vercel (Settings, Environment Variables, for Production), then redeploy.
+              </p>
+            ) : (
+              <p className="text-muted-foreground">
+                No owner list is set on this deployment. If this is your site, add ADMIN_EMAILS in Vercel (Settings,
+                Environment Variables) with the email above, tick Production, then redeploy.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      </PageContainer>
+    );
+  }
   const usage = await getUsageSummary();
   const peak = Math.max(1, ...usage.daily.flatMap((d) => [d.analyses + d.guestMaps + d.signups]));
 
