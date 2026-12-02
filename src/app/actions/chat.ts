@@ -11,7 +11,7 @@ import { siteMapModel } from "@/server/ai";
 import { OwnKeyError } from "@/server/ai/key-error";
 import { currentUserId } from "@/server/auth";
 import { answerMapQuestion, buildChatPrompt, CHAT_MAX_TOKENS, type ChatPromptInput, type ChatTurn } from "@/server/chat/map-chat";
-import { clientIp, visitorKey } from "@/server/explore/guest-limit";
+import { allowSiteQuestion, clientIp, visitorKey } from "@/server/explore/guest-limit";
 import { databaseMapCache, guestGitHubClient } from "@/server/explore/public-map";
 import { createRateLimiter } from "@/server/explore/rate-limit";
 import { logEvent } from "@/server/events";
@@ -62,6 +62,9 @@ async function loadContext(input: Question): Promise<({ ok: true } & ChatPromptI
     summary = cached.summary ?? "";
     architectureJson = cached.architecture;
     const github = guestGitHubClient();
+    // A repository made private after it was mapped is no longer open to guests.
+    const live = await github.getRepo(link.fullName).catch(() => null);
+    if (!live || live.private) return { ok: false, error: "Guests can only ask about public repositories." };
     readFile = (path) => github.getFileText(link.fullName, path, cached.commitSha);
   } else {
     const userId = await currentUserId();
@@ -124,6 +127,11 @@ export async function askAboutCodebase(input: Question): Promise<ChatReply> {
   if (!model) return { ok: false, error: "Add your Claude key to ask questions about this codebase.", needsKey: true };
   const context = await loadContext(input);
   if (!context.ok) return context;
+  // The site pays for these answers, so they're limited across all servers.
+  const who = input.target.kind === "guest" ? { ip: clientIp(await headers()) } : { userId: (await currentUserId())! };
+  if (!(await allowSiteQuestion(who))) {
+    return { ok: false, error: "The free questions for this hour are used up. Add your own Claude key to keep asking, or try again later.", needsKey: true };
+  }
   try {
     const reply = await answerMapQuestion({ ...context, model, signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS) });
     logQuestion(input, context.repo, "site key");
