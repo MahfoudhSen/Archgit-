@@ -324,3 +324,32 @@ describe("fileLinks for Python", () => {
     expect(links).toContain("backend/app/api/routes/items.py -> backend/app/models.py");
   });
 });
+
+describe("system facts", () => {
+  it("finds a Python app's database from its dependency list", () => {
+    const a = build(
+      {
+        "backend/pyproject.toml": '[project]\ndependencies = [\n  "fastapi>=0.1",\n  "psycopg[binary]>=3.3,<4",\n  "sqlmodel>=0.0.4",\n]\n',
+        "backend/app/models.py": "from sqlmodel import Field, SQLModel\nclass User(SQLModel, table=True):\n    id: int = Field(primary_key=True)\n",
+      },
+      fw("FastAPI"),
+    );
+    const database = a.nodes.find((n) => n.type === "database");
+    expect(database?.name).toBe("PostgreSQL");
+    expect(a.edges.some((e) => e.target === database!.id)).toBe(true);
+  });
+
+  it("connects a web app's /api/v1/... calls to the API file of the same name", () => {
+    const a = build(
+      {
+        "frontend/src/client/sdk.ts": "export const list = () => request({ url: '/api/v1/items/' });\n",
+        "frontend/src/routes/items.tsx": 'import { list } from "../client/sdk";\nexport default function Items() { return list(); }\n',
+        "backend/app/api/routes/items.py": 'from fastapi import APIRouter\nrouter = APIRouter(prefix="/items")\n@router.get("/")\ndef read_items(): ...\n',
+      },
+      fw("FastAPI"),
+    );
+    const api = a.nodes.find((n) => n.files.includes("backend/app/api/routes/items.py"))!;
+    const client = a.nodes.find((n) => n.files.includes("frontend/src/client/sdk.ts"))!;
+    expect(a.edges.some((e) => e.source === client.id && e.target === api.id)).toBe(true);
+  });
+});
