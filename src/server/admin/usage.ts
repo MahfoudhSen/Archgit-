@@ -8,11 +8,16 @@ import { EVENT_LABELS, type EventName } from "@/server/events";
 /** Only the site owner(s) listed in ADMIN_EMAILS may see usage. */
 export function isAdmin(email: string | null | undefined): boolean {
   if (!email) return false;
-  const allowed = (serverEnv().ADMIN_EMAILS ?? "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-  return allowed.includes(email.trim().toLowerCase());
+  return adminEmails(serverEnv().ADMIN_EMAILS).includes(email.trim().toLowerCase());
+}
+
+/**
+ * The emails in ADMIN_EMAILS, however they were typed: separated by commas,
+ * semicolons, spaces or new lines, with or without quotes, even with
+ * "ADMIN_EMAILS=" pasted in front.
+ */
+export function adminEmails(value: string | undefined): string[] {
+  return (value ?? "").toLowerCase().match(/[^\s,;"'<>=:]+@[^\s,;"'<>=:]+\.[a-z]{2,}/g) ?? [];
 }
 
 const DAY = 24 * 60 * 60 * 1000;
